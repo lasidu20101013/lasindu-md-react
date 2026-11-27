@@ -533,7 +533,7 @@ async function runReactBatch({ api, link, emojis, count, delay, parallel, retrie
   var startTime = Date.now();
   var logEvery = count >= 500 ? 100 : (count >= 100 ? 25 : 5);
   var ts = Date.now();
-  var poolSize = Math.min(parallel, 10);
+  var poolSize = Math.min(parallel, 50);
 
   onLog('⚡ Sending ' + count + ' reacts (' + poolSize + ' concurrent via Railway)', 'log-info');
 
