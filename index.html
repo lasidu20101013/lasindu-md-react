@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LASINDU MD REACT</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<style>
+:root{--bg:#07080f;--card:#0d1117;--card2:#131a27;--border:#1b2538;--text:#e2e8f0;--dim:#64748b;--accent:#818cf8;--accent2:#22d3ee;--green:#22c55e;--red:#ef4444;--grad:linear-gradient(135deg,#22d3ee,#818cf8,#a78bfa)}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.top-bar{background:var(--card);border-bottom:1px solid var(--border);padding:12px 20px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:50}
+.logo{font-size:1.1rem;font-weight:800;background:var(--grad);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.logo-sub{font-size:.65rem;color:var(--dim)}
+.nav{margin-left:auto;display:flex;gap:4px}
+.nav-btn{padding:8px 16px;border:none;border-radius:8px;background:transparent;color:var(--dim);font-size:.8rem;font-weight:600;cursor:pointer;transition:.2s}
+.nav-btn.active{background:var(--card2);color:var(--accent)}
+.nav-btn:hover{color:var(--text)}
+.page{display:none;padding:16px;max-width:900px;margin:0 auto}
+.page.active{display:block}
+h2{font-size:1.1rem;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+h2 span{font-size:1.2rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px}
+.card-title{font-size:.85rem;font-weight:600;margin-bottom:12px;color:var(--accent2)}
+label{display:block;font-size:.75rem;color:var(--dim);margin-bottom:4px;font-weight:500}
+input,select,textarea{width:100%;padding:10px 12px;background:var(--card2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:.85rem;outline:none;transition:border .2s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical;font-family:inherit}
+.field{margin-bottom:12px}
+.row{display:flex;gap:10px}
+.row .field{flex:1}
+.emoji-section{margin-bottom:12px}
+.emoji-grid{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.emoji-btn{width:38px;height:38px;border-radius:8px;border:2px solid transparent;background:var(--card2);font-size:1.1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:.15s}
+.emoji-btn:hover{border-color:var(--border)}
+.emoji-btn.active{border-color:var(--accent);background:#1e1b4b;box-shadow:0 0 8px rgba(129,140,248,.3)}
+.btn{padding:12px 20px;border:none;border-radius:12px;font-size:.9rem;font-weight:600;cursor:pointer;transition:.2s;width:100%}
+.btn-primary{background:var(--grad);color:#0f172a}
+.btn-primary:hover{opacity:.9}
+.btn-stop{background:var(--red);color:#fff}
+.btn-stop:hover{background:#dc2626}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-sm{padding:8px 14px;font-size:.8rem;width:auto;border-radius:8px}
+.btn-outline{background:transparent;border:1px solid var(--border);color:var(--dim)}
+.btn-outline:hover{border-color:var(--accent);color:var(--text)}
+.status-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:20px;font-size:.75rem;font-weight:500;background:var(--card2)}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.dot-idle{background:var(--dim)}
+.dot-run{background:var(--green);animation:pulse 1.5s infinite}
+.dot-err{background:var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
+.stat-box{text-align:center;background:var(--card2);border-radius:10px;padding:10px 4px}
+.stat-num{font-size:1.4rem;font-weight:700}
+.stat-num.c1{color:var(--accent2)}
+.stat-num.c2{color:var(--green)}
+.stat-num.c3{color:var(--red)}
+.stat-num.c4{color:var(--accent)}
+.stat-label{font-size:.6rem;color:var(--dim);margin-top:2px;text-transform:uppercase}
+.progress-bar{width:100%;height:6px;background:var(--card2);border-radius:3px;overflow:hidden;margin:10px 0}
+.progress-fill{height:100%;background:var(--grad);border-radius:3px;transition:width .3s;width:0}
+.log-box{max-height:200px;overflow-y:auto;background:var(--bg);border-radius:10px;padding:10px;font-family:'Fira Code','Cascadia Code',monospace;font-size:.68rem;line-height:1.7;color:var(--dim)}
+.log-box::-webkit-scrollbar{width:4px}
+.log-box::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.log-ok{color:var(--green)}
+.log-err{color:var(--red)}
+.log-info{color:var(--accent2)}
+.log-warn{color:#f59e0b}
+.sched-list{display:flex;flex-direction:column;gap:8px}
+.sched-item{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--card2);border-radius:10px;font-size:.8rem}
+.sched-item .emoji-preview{font-size:1.1rem}
+.sched-item .details{flex:1}
+.sched-item .details div:first-child{font-weight:600;color:var(--text)}
+.sched-item .details div:last-child{font-size:.7rem;color:var(--dim);margin-top:2px}
+.sched-item .actions{display:flex;gap:4px}
+.sched-item .actions button{padding:4px 8px;border:none;border-radius:6px;font-size:.7rem;cursor:pointer;background:var(--card);color:var(--dim)}
+.sched-item .actions button:hover{color:var(--text)}
+.sched-item .actions .del:hover{color:var(--red)}
+.toggle{position:relative;width:40px;height:22px;cursor:pointer}
+.toggle input{display:none}
+.toggle .slider{position:absolute;inset:0;background:var(--border);border-radius:11px;transition:.3s}
+.toggle .slider:before{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:var(--dim);border-radius:50%;transition:.3s}
+.toggle input:checked+.slider{background:var(--accent)}
+.toggle input:checked+.slider:before{transform:translateX(18px);background:#fff}
+.empty-state{text-align:center;padding:30px;color:var(--dim);font-size:.85rem}
+.badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:.65rem;font-weight:600;background:#1e1b4b;color:var(--accent)}
+/* Loading overlay */
+.overlay{display:none;position:fixed;inset:0;background:rgba(7,8,15,.92);z-index:100;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.overlay.show{display:flex}
+.spinner{width:60px;height:60px;border:4px solid var(--border);border-top-color:var(--accent2);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.overlay-text{font-size:1.1rem;font-weight:700;background:var(--grad);-webkit-background-clip:text;-webkit-text-fill-color:transparent;text-align:center}
+.overlay-sub{font-size:.8rem;color:var(--dim);text-align:center}
+.overlay-count{font-size:2rem;font-weight:800;color:var(--accent2)}
+.overlay-bar{width:260px;height:8px;background:var(--border);border-radius:4px;overflow:hidden}
+.overlay-fill{height:100%;background:var(--grad);border-radius:4px;transition:width .3s;width:0}
+/* Success popup */
+.success-popup{display:none;position:fixed;inset:0;background:rgba(7,8,15,.92);z-index:110;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.success-popup.show{display:flex}
+.success-icon{font-size:4rem;animation:popIn .4s ease}
+@keyframes popIn{0%{transform:scale(0)}60%{transform:scale(1.2)}100%{transform:scale(1)}}
+.success-title{font-size:1.3rem;font-weight:800;color:var(--green)}
+.success-detail{font-size:.85rem;color:var(--dim);text-align:center}
+.success-close{margin-top:10px;padding:10px 30px;border:none;border-radius:10px;background:var(--grad);color:#0f172a;font-weight:600;font-size:.9rem;cursor:pointer}
+@media(max-width:600px){.nav-btn{padding:6px 10px;font-size:.7rem}.stats-row{grid-template-columns:repeat(2,1fr)}.row{flex-direction:column;gap:8px}}
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div>
+    <div class="logo">⚡ LASINDU MD REACT</div>
+    <div class="logo-sub">WhatsApp Channel Reaction Tool</div>
+  </div>
+  <div class="nav">
+    <button class="nav-btn active" onclick="showPage('post')">🎯 Post React</button>
+    <button class="nav-btn" onclick="showPage('auto')">🔄 Auto React</button>
+    <button class="nav-btn" onclick="showPage('history')">📊 History</button>
+  </div>
+</div>
+
+<!-- ========== POST REACT PAGE ========== -->
+<div class="page active" id="page-post">
+  <h2><span>🎯</span> Post React</h2>
+
+  <div class="card" style="display:none">
+    <div class="field">
+      <input type="hidden" id="p-api" value="/api/react">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">📎 Target Post</div>
+    <div class="field">
+      <label>WhatsApp Channel Post Link</label>
+      <input type="url" id="p-link" placeholder="https://whatsapp.com/channel/00.../123">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">😀 Select Emojis (multiple)</div>
+    <div class="emoji-section">
+      <div class="emoji-grid" id="p-emoji-grid"></div>
+      <div class="field">
+        <label>Custom Emojis (space separated)</label>
+        <input type="text" id="p-custom" placeholder="🌟 💫 ✨">
+      </div>
+    </div>
+    <div id="p-selected-info" style="font-size:.75rem;color:var(--accent);margin-top:4px"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🔢 Reaction Settings</div>
+    <div class="row">
+      <div class="field">
+        <label>Total Reactions</label>
+        <input type="number" id="p-count" value="2500" min="1" max="50000">
+      </div>
+      <div class="field">
+        <label>Delay Between (ms)</label>
+        <input type="number" id="p-delay" value="100" min="0" max="30000" step="50">
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>Speed Mode</label>
+        <select id="p-parallel" onchange="if(this.value>=15){document.getElementById('p-delay').value='0'}">
+          <option value="3">3x Normal</option>
+          <option value="5">5x Fast</option>
+          <option value="10">10x Turbo</option>
+          <option value="15">15x Ultra</option>
+          <option value="20" selected>20x MAX SPEED 🔥</option>
+          <option value="30">30x INSANE ⚡</option>
+          <option value="50">50x GOD MODE 💀</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Retry Failed</label>
+        <select id="p-retry">
+          <option value="0">No Retry</option>
+          <option value="1" selected>1 Retry</option>
+          <option value="2">2 Retries</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="p-start" onclick="postStart()">🚀 Start — Send 2500 Reactions</button>
+  <button class="btn btn-stop" id="p-stop" style="display:none" onclick="postStop()">⏹ Stop Reacting</button>
+
+  <div style="margin-top:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <span class="status-pill"><span class="dot dot-idle" id="p-dot"></span><span id="p-status">Ready</span></span>
+      <span style="font-size:.75rem;color:var(--dim)" id="p-eta"></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="p-progress"></div></div>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-box"><div class="stat-num c1" id="p-s-sent">0</div><div class="stat-label">Sent</div></div>
+    <div class="stat-box"><div class="stat-num c2" id="p-s-ok">0</div><div class="stat-label">Success</div></div>
+    <div class="stat-box"><div class="stat-num c3" id="p-s-fail">0</div><div class="stat-label">Failed</div></div>
+    <div class="stat-box"><div class="stat-num c4" id="p-s-rate">0</div><div class="stat-label">Rate/min</div></div>
+  </div>
+
+  <div class="log-box" id="p-log"></div>
+</div>
+
+<!-- ========== AUTO REACT PAGE ========== -->
+<div class="page" id="page-auto">
+  <h2><span>🔄</span> Auto React</h2>
+  <p style="font-size:.78rem;color:var(--dim);margin-bottom:14px">Select channel, emojis & days — watches for new posts and auto-reacts instantly ⚡</p>
+
+  <div class="card">
+    <div class="card-title">📎 Channel Setup</div>
+    <div class="field">
+      <label>Channel Link (without post number)</label>
+      <input type="url" id="a-channel" placeholder="https://whatsapp.com/channel/0029Vb8jj2N8qIzwswSbxk1L">
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>Start From Post #</label>
+        <input type="number" id="a-lastpost" value="1" min="1" placeholder="e.g. 554">
+      </div>
+      <div class="field">
+        <label>Run For (Days)</label>
+        <select id="a-days">
+          <option value="1">1 Day</option>
+          <option value="3">3 Days</option>
+          <option value="7" selected>7 Days</option>
+          <option value="14">14 Days</option>
+          <option value="30">30 Days</option>
+          <option value="0">♾️ Unlimited</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">😀 Select Emojis</div>
+    <div class="emoji-section">
+      <div class="emoji-grid" id="a-emoji-grid"></div>
+      <div class="field" style="margin-top:6px">
+        <input type="text" id="a-custom" placeholder="Custom emojis (space separated)">
+      </div>
+    </div>
+  </div>
+
+  <!-- Advanced Settings (collapsed) -->
+  <div class="card" style="padding:0;overflow:hidden">
+    <div onclick="document.getElementById('adv-body').style.display=document.getElementById('adv-body').style.display==='none'?'block':'none';this.querySelector('.adv-arrow').textContent=document.getElementById('adv-body').style.display==='none'?'▶':'▼'" style="padding:14px 18px;cursor:pointer;display:flex;align-items:center;justify-content:space-between">
+      <span style="font-size:.8rem;font-weight:600;color:var(--dim)">⚙️ Advanced Settings</span>
+      <span class="adv-arrow" style="font-size:.7rem;color:var(--dim)">▶</span>
+    </div>
+    <div id="adv-body" style="display:none;padding:0 18px 18px;border-top:1px solid var(--border)">
+      <input type="hidden" id="a-api" value="/api/react">
+      <div class="row">
+        <div class="field">
+          <label>Reacts Per Post</label>
+          <input type="number" id="a-count" value="2500" min="1" max="50000">
+        </div>
+        <div class="field">
+          <label>Speed Mode</label>
+          <select id="a-parallel">
+            <option value="5">5x Fast</option>
+            <option value="10">10x Turbo</option>
+            <option value="20" selected>20x MAX 🔥</option>
+            <option value="30">30x INSANE ⚡</option>
+            <option value="50">50x GOD 💀</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Check Every (seconds)</label>
+        <input type="number" id="a-postdelay" value="3" min="1" max="60">
+      </div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="a-startbtn" onclick="autoStart()" style="margin-top:14px">🚀 Start Auto React</button>
+  <button class="btn btn-stop" id="a-stopbtn" style="display:none;margin-top:14px" onclick="autoStop()">⏹ Stop Auto React</button>
+
+  <div class="card" style="margin-top:14px">
+    <div class="card-title">📡 Live Monitor</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <span class="status-pill"><span class="dot dot-idle" id="a-dot"></span><span id="a-status">Stopped</span></span>
+      <span class="badge" id="a-postinfo">Last post: —</span>
+    </div>
+    <div id="a-timer-row" style="display:none;margin-top:8px;font-size:.75rem;color:var(--dim);text-align:center">⏱ Running for <span id="a-timer" style="color:var(--accent2);font-weight:600">0:00:00</span> · Ends in <span id="a-countdown" style="color:var(--accent);font-weight:600">—</span></div>
+    <div class="stats-row" style="margin-bottom:0">
+      <div class="stat-box"><div class="stat-num c1" id="a-s-posts">0</div><div class="stat-label">Posts Found</div></div>
+      <div class="stat-box"><div class="stat-num c2" id="a-s-total">0</div><div class="stat-label">Total Sent</div></div>
+      <div class="stat-box"><div class="stat-num c2" id="a-s-ok">0</div><div class="stat-label">Success</div></div>
+      <div class="stat-box"><div class="stat-num c3" id="a-s-fail">0</div><div class="stat-label">Failed</div></div>
+    </div>
+    <div class="log-box" id="a-log" style="margin-top:10px;max-height:200px"></div>
+  </div>
+</div>
+
+<!-- ========== HISTORY PAGE ========== -->
+<div class="page" id="page-history">
+  <h2><span>📊</span> Reaction History</h2>
+  <div class="card">
+    <div class="card-title">📈 All-Time Stats</div>
+    <div class="stats-row" style="margin:0">
+      <div class="stat-box"><div class="stat-num c1" id="h-total">0</div><div class="stat-label">Total Reacts</div></div>
+      <div class="stat-box"><div class="stat-num c2" id="h-ok">0</div><div class="stat-label">Success</div></div>
+      <div class="stat-box"><div class="stat-num c3" id="h-fail">0</div><div class="stat-label">Failed</div></div>
+      <div class="stat-box"><div class="stat-num c4" id="h-sessions">0</div><div class="stat-label">Sessions</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">🕐 Recent Sessions</div>
+    <div id="h-list"><div class="empty-state">No history yet. Start reacting to see results here.</div></div>
+  </div>
+  <div style="text-align:center;margin-top:10px">
+    <button class="btn btn-outline btn-sm" onclick="clearHistory()" style="width:auto">🗑 Clear History</button>
+  </div>
+</div>
+
+<!-- Loading Overlay -->
+<div class="overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="overlay-text" id="loadText">Sending Reactions...</div>
+  <div class="overlay-count" id="loadCount">0 / 2500</div>
+  <div class="overlay-bar"><div class="overlay-fill" id="loadFill"></div></div>
+  <div class="overlay-sub" id="loadSub">Please wait</div>
+  <button class="btn btn-stop" style="width:200px;margin-top:10px" onclick="postStop()">⏹ Cancel</button>
+</div>
+
+<!-- Success Popup -->
+<div class="success-popup" id="successPopup">
+  <div class="success-icon">✅</div>
+  <div class="success-title">React Send Successful!</div>
+  <div class="success-detail" id="successDetail">2500 reactions sent</div>
+  <button class="success-close" onclick="closeSuccess()">OK</button>
+</div>
+
+<script>
+/* ===== EMOJI SETUP ===== */
+const ALL_EMOJIS = ['😫','🔥','❤️','😍','👏','😂','🎉','💯','😢','👍','🤩','💔','😡','🙏','💀','😱','🥰','😤','🫡','😈','💪','🤯','👀','✨','🌟','💫','⭐','🫶','💕','🥺'];
+
+function setupEmojiGrid(containerId, stateKey) {
+  const grid = document.getElementById(containerId);
+  grid.innerHTML = '';
+  ALL_EMOJIS.forEach(e => {
+    const b = document.createElement('button');
+    b.className = 'emoji-btn';
+    b.textContent = e;
+    b.dataset.emoji = e;
+    b.onclick = () => {
+      b.classList.toggle('active');
+      updateSelectedInfo(containerId, stateKey);
+    };
+    grid.appendChild(b);
+  });
+}
+
+function getSelectedEmojis(gridId, customId) {
+  const grid = document.getElementById(gridId);
+  const sel = [...grid.querySelectorAll('.emoji-btn.active')].map(b => b.dataset.emoji);
+  const custom = document.getElementById(customId).value.trim();
+  if (custom) {
+    const parts = [...custom].reduce((acc, ch) => {
+      if (ch.trim() === '') { if (acc.length && acc[acc.length-1]) acc.push(''); return acc; }
+      if (!acc.length) acc.push('');
+      acc[acc.length-1] += ch;
+      return acc;
+    }, []).filter(Boolean);
+    sel.push(...parts);
+  }
+  return [...new Set(sel)];
+}
+
+function updateSelectedInfo(gridId, infoId) {
+  const sel = getSelectedEmojis(gridId, gridId.replace('grid','custom').replace('emoji-',''));
+  const el = document.getElementById(infoId);
+  if (el) el.textContent = sel.length ? `Selected: ${sel.join(' ')} (${sel.length} emojis — reactions will cycle through all)` : '';
+}
+
+setupEmojiGrid('p-emoji-grid', 'p-selected-info');
+setupEmojiGrid('a-emoji-grid', null);
+
+document.getElementById('p-custom').addEventListener('input', () => updateSelectedInfo('p-emoji-grid', 'p-selected-info'));
+
+/* ===== NAVIGATION ===== */
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  document.querySelectorAll('.nav-btn')[['post','auto','history'].indexOf(id)].classList.add('active');
+}
+
+/* ===== LOGGING ===== */
+function logTo(elId, msg, cls='') {
+  const el = document.getElementById(elId);
+  const t = new Date().toLocaleTimeString();
+  el.innerHTML += `<div class="${cls}">[${t}] ${msg}</div>`;
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ===== HISTORY ===== */
+let history = JSON.parse(localStorage.getItem('lmdr_history') || '[]');
+
+function saveHistory() { localStorage.setItem('lmdr_history', JSON.stringify(history.slice(-100))); }
+
+function addToHistory(session) {
+  history.push(session);
+  saveHistory();
+  renderHistory();
+}
+
+function clearHistory() {
+  if (!confirm('Clear all history?')) return;
+  history = [];
+  saveHistory();
+  renderHistory();
+}
+
+function renderHistory() {
+  const totalOk = history.reduce((s,h) => s + h.ok, 0);
+  const totalFail = history.reduce((s,h) => s + h.fail, 0);
+  document.getElementById('h-total').textContent = totalOk + totalFail;
+  document.getElementById('h-ok').textContent = totalOk;
+  document.getElementById('h-fail').textContent = totalFail;
+  document.getElementById('h-sessions').textContent = history.length;
+
+  const list = document.getElementById('h-list');
+  if (!history.length) { list.innerHTML = '<div class="empty-state">No history yet.</div>'; return; }
+  list.innerHTML = history.slice().reverse().slice(0, 30).map(h => `
+    <div class="sched-item" style="margin-bottom:4px">
+      <div class="emoji-preview">${h.emojis?.[0] || '⚡'}</div>
+      <div class="details">
+        <div>${h.type === 'auto' ? '🔄 Auto' : '🎯 Post'} — ${h.ok}✓ ${h.fail}✗ of ${h.total}</div>
+        <div>${new Date(h.time).toLocaleString()} · ${h.emojis?.join(' ') || ''}</div>
+      </div>
+    </div>
+  `).join('');
+}
+renderHistory();
+
+/* ===== POST REACT ENGINE ===== */
+let postRunning = false, postAbort = null;
+
+function postStart() {
+  const api = document.getElementById('p-api').value.trim();
+  const link = document.getElementById('p-link').value.trim();
+  const emojis = getSelectedEmojis('p-emoji-grid', 'p-custom');
+  const count = parseInt(document.getElementById('p-count').value) || 2500;
+  const delay = parseInt(document.getElementById('p-delay').value) ?? 100;
+  const parallel = parseInt(document.getElementById('p-parallel').value) || 20;
+  const retries = parseInt(document.getElementById('p-retry').value) || 1;
+
+  if (!api) return alert('Enter the API URL');
+  if (!link) return alert('Enter the post link');
+  if (!emojis.length) return alert('Select at least one emoji');
+
+  postRunning = true;
+  postAbort = new AbortController();
+  document.getElementById('p-start').style.display = 'none';
+  document.getElementById('p-stop').style.display = 'block';
+  document.getElementById('p-dot').className = 'dot dot-run';
+  document.getElementById('p-log').innerHTML = '';
+
+  // Show loading overlay
+  document.getElementById('loadText').textContent = 'Sending Reactions...';
+  document.getElementById('loadCount').textContent = `0 / ${count}`;
+  document.getElementById('loadFill').style.width = '0%';
+  document.getElementById('loadSub').textContent = `${emojis.join(' ')} · ${parallel}x speed`;
+  document.getElementById('loadingOverlay').classList.add('show');
+
+  logTo('p-log', `Starting ${count} reactions with ${emojis.join(' ')} (${parallel}x parallel)`, 'log-info');
+
+  runReactBatch({
+    api, link, emojis, count, delay, parallel, retries,
+    signal: postAbort.signal,
+    onProgress: (sent, ok, fail, startTime) => {
+      document.getElementById('p-s-sent').textContent = sent;
+      document.getElementById('p-s-ok').textContent = ok;
+      document.getElementById('p-s-fail').textContent = fail;
+      const elapsed = (Date.now() - startTime) / 60000;
+      const rate = elapsed > 0 ? Math.round(sent / elapsed) : 0;
+      document.getElementById('p-s-rate').textContent = rate;
+      const pct = Math.round((sent / count) * 100);
+      document.getElementById('p-progress').style.width = pct + '%';
+      document.getElementById('p-status').textContent = `Reacting... ${pct}%`;
+      // Update loading overlay
+      document.getElementById('loadCount').textContent = `${sent} / ${count}`;
+      document.getElementById('loadFill').style.width = pct + '%';
+      if (rate > 0) {
+        const remaining = Math.ceil((count - sent) / rate);
+        document.getElementById('p-eta').textContent = `~${remaining} min left`;
+        document.getElementById('loadSub').textContent = `${ok} successful · ~${remaining} min left`;
+      }
+    },
+    onLog: (msg, cls) => logTo('p-log', msg, cls)
+  }).then(result => {
+    postRunning = false;
+    document.getElementById('p-start').style.display = 'block';
+    document.getElementById('p-stop').style.display = 'none';
+    document.getElementById('p-dot').className = 'dot dot-idle';
+    document.getElementById('p-status').textContent = `Done — ${result.ok} success, ${result.fail} failed`;
+    document.getElementById('p-eta').textContent = '';
+    document.getElementById('p-start').textContent = `🚀 Start — Send ${count} Reactions`;
+    logTo('p-log', `Finished: ${result.ok}/${result.sent} successful`, 'log-info');
+    addToHistory({ type: 'post', ok: result.ok, fail: result.fail, total: result.sent, emojis, time: Date.now(), link });
+
+    // Hide loading, show success
+    document.getElementById('loadingOverlay').classList.remove('show');
+    document.getElementById('successDetail').textContent = `${result.ok} reactions sent successfully out of ${result.sent} · ${result.fail} failed`;
+    document.getElementById('successPopup').classList.add('show');
+  });
+}
+
+function postStop() {
+  postRunning = false;
+  if (postAbort) postAbort.abort();
+  document.getElementById('p-start').style.display = 'block';
+  document.getElementById('p-stop').style.display = 'none';
+  document.getElementById('p-dot').className = 'dot dot-idle';
+  document.getElementById('p-status').textContent = 'Stopped';
+  document.getElementById('p-eta').textContent = '';
+  document.getElementById('loadingOverlay').classList.remove('show');
+}
+
+function closeSuccess() {
+  document.getElementById('successPopup').classList.remove('show');
+}
+
+/* ===== CORE REACT ENGINE — RAILWAY PROXY ===== */
+async function runReactBatch({ api, link, emojis, count, delay, parallel, retries, signal, onProgress, onLog }) {
+  var sent = 0, ok = 0, fail = 0, fired = 0;
+  var startTime = Date.now();
+  var logEvery = count >= 500 ? 100 : (count >= 100 ? 25 : 5);
+  var ts = Date.now();
+  var poolSize = Math.min(parallel, 10);
+
+  onLog('⚡ Sending ' + count + ' reacts (' + poolSize + ' concurrent via Railway)', 'log-info');
+
+  return new Promise(function(resolve) {
+    var running = 0;
+
+    function tryFire() {
+      while (running < poolSize && fired < count && !(signal && signal.aborted)) {
+        running++;
+        var idx = fired;
+        fired++;
+        var emoji = emojis[idx % emojis.length];
+        var url = api + '?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + ts + '_' + idx;
+
+        (function() {
+          fetch(url)
+            .then(function(res) {
+              return res.text().then(function(txt) {
+                sent++;
+                try {
+                  var data = JSON.parse(txt);
+                  if (data.status === 'Success') ok++; else fail++;
+                } catch(e) {
+                  fail++;
+                }
+              });
+            })
+            .catch(function(err) {
+              sent++; fail++;
+            })
+            .then(function() {
+              running--;
+              if (sent % logEvery === 0 && sent > 0) {
+                onLog('⚡ ' + sent + '/' + count + ' (' + ok + ' success, ' + fail + ' fail)', ok > 0 ? 'log-ok' : 'log-err');
+              }
+              onProgress(sent, ok, fail, startTime);
+              if (fired >= count && running === 0) {
+                onLog('🏁 Done! ' + ok + '/' + sent + ' success', ok > 0 ? 'log-ok' : 'log-err');
+                resolve({ sent: sent, ok: ok, fail: fail });
+              } else {
+                tryFire();
+              }
+            });
+        })();
+      }
+    }
+
+    tryFire();
+  });
+}
+
+
+/* ===== AUTO REACT — WAIT FOR NEW POST ===== */
+let autoRunning = false;
+let autoAbort = null;
+let autoPostsDone = 0, autoTotalSent = 0, autoTotalOk = 0, autoTotalFail = 0;
+let autoStartTime = 0, autoTimerInterval = null;
+
+// Check if a post exists
+function checkPostExists(api, postLink, emoji) {
+  var url = api + '?link=' + encodeURIComponent(postLink) + '&emoji=' + encodeURIComponent(emoji) + '&_check=' + Date.now();
+  return fetch(url)
+    .then(function(res) { return res.text(); })
+    .then(function(txt) {
+      try {
+        var data = JSON.parse(txt);
+        return data.status === 'Success';
+      } catch(e) { return false; }
+    })
+    .catch(function() { return false; });
+}
+
+function formatDuration(ms) {
+  var s = Math.floor(ms / 1000);
+  var h = Math.floor(s / 3600); s %= 3600;
+  var m = Math.floor(s / 60); s %= 60;
+  return h + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+function updateAutoTimer(endTime) {
+  var now = Date.now();
+  var elapsed = now - autoStartTime;
+  document.getElementById('a-timer').textContent = formatDuration(elapsed);
+  if (endTime > 0) {
+    var remaining = endTime - now;
+    if (remaining <= 0) {
+      document.getElementById('a-countdown').textContent = 'Done!';
+    } else {
+      var d = Math.floor(remaining / 86400000);
+      var h = Math.floor((remaining % 86400000) / 3600000);
+      var m = Math.floor((remaining % 3600000) / 60000);
+      document.getElementById('a-countdown').textContent = (d > 0 ? d + 'd ' : '') + h + 'h ' + m + 'm';
+    }
+  } else {
+    document.getElementById('a-countdown').textContent = '♾️ Unlimited';
+  }
+}
+
+async function autoStart() {
+  var api = document.getElementById('a-api').value.trim();
+  var channelBase = document.getElementById('a-channel').value.trim().replace(/\/+$/, '');
+  var startPost = parseInt(document.getElementById('a-lastpost').value);
+  var days = parseInt(document.getElementById('a-days').value) || 0;
+  var emojis = getSelectedEmojis('a-emoji-grid', 'a-custom');
+  var reactCount = parseInt(document.getElementById('a-count').value) || 2500;
+  var parallel = parseInt(document.getElementById('a-parallel').value) || 20;
+  var pollInterval = parseInt(document.getElementById('a-postdelay').value) || 3;
+
+  if (!api) return alert('Enter API URL');
+  if (!channelBase) return alert('Enter channel link');
+  if (!startPost) return alert('Enter starting post number');
+  if (!emojis.length) return alert('Select at least one emoji');
+
+  autoRunning = true;
+  autoAbort = new AbortController();
+  autoPostsDone = 0; autoTotalSent = 0; autoTotalOk = 0; autoTotalFail = 0;
+  autoStartTime = Date.now();
+  var endTime = days > 0 ? autoStartTime + (days * 86400000) : 0;
+
+  document.getElementById('a-startbtn').style.display = 'none';
+  document.getElementById('a-stopbtn').style.display = 'block';
+  document.getElementById('a-dot').className = 'dot dot-run';
+  document.getElementById('a-log').innerHTML = '';
+  document.getElementById('a-timer-row').style.display = 'block';
+
+  // Start timer display
+  updateAutoTimer(endTime);
+  autoTimerInterval = setInterval(function() { updateAutoTimer(endTime); }, 1000);
+
+  var daysLabel = days > 0 ? days + ' day(s)' : 'unlimited';
+  logTo('a-log', '🚀 Auto React started — watching from post #' + startPost + ' for ' + daysLabel, 'log-info');
+  logTo('a-log', emojis.join(' ') + ' · ' + reactCount + ' reacts/post · Poll every ' + pollInterval + 's', 'log-info');
+
+  var currentPost = startPost;
+
+  while (autoRunning) {
+    // Check if time expired
+    if (endTime > 0 && Date.now() >= endTime) {
+      logTo('a-log', '⏰ Time expired! ' + days + ' day(s) completed.', 'log-info');
+      break;
+    }
+
+    var postLink = channelBase + '/' + currentPost;
+    document.getElementById('a-status').textContent = '👀 Waiting for post #' + currentPost + '...';
+    document.getElementById('a-postinfo').textContent = 'Waiting #' + currentPost;
+
+    // POLL: check if post exists every X seconds
+    var postFound = false;
+    while (autoRunning && !postFound) {
+      // Check time limit during polling too
+      if (endTime > 0 && Date.now() >= endTime) break;
+      var exists = await checkPostExists(api, postLink, emojis[0]);
+      if (exists) {
+        postFound = true;
+        logTo('a-log', '🎯 Post #' + currentPost + ' FOUND! Blasting ' + reactCount + ' reactions...', 'log-ok');
+      } else {
+        await new Promise(function(r) { setTimeout(r, pollInterval * 1000); });
+      }
+    }
+
+    if (!autoRunning || !postFound) break;
+
+    // Post found — BLAST reactions
+    document.getElementById('a-status').textContent = '💥 Blasting post #' + currentPost + '!';
+    document.getElementById('a-postinfo').textContent = 'Post #' + currentPost;
+
+    var result = await runReactBatch({
+      api: api, link: postLink, emojis: emojis, count: reactCount, delay: 0, parallel: parallel, retries: 1,
+      signal: autoAbort.signal,
+      onProgress: function(sent, ok, fail) {
+        document.getElementById('a-s-total').textContent = autoTotalSent + sent;
+        document.getElementById('a-s-ok').textContent = autoTotalOk + ok;
+        document.getElementById('a-s-fail').textContent = autoTotalFail + fail;
+      },
+      onLog: function(msg, cls) { logTo('a-log', msg, cls); }
+    });
+
+    autoPostsDone++;
+    autoTotalSent += result.sent;
+    autoTotalOk += result.ok;
+    autoTotalFail += result.fail;
+    document.getElementById('a-s-posts').textContent = autoPostsDone;
+    document.getElementById('a-s-total').textContent = autoTotalSent;
+    document.getElementById('a-s-ok').textContent = autoTotalOk;
+    document.getElementById('a-s-fail').textContent = autoTotalFail;
+
+    logTo('a-log', '✅ Post #' + currentPost + ' done — ' + result.ok + ' reactions fired', 'log-ok');
+    addToHistory({ type: 'auto', ok: result.ok, fail: result.fail, total: result.sent, emojis: emojis, time: Date.now(), link: postLink });
+
+    document.getElementById('a-lastpost').value = currentPost + 1;
+    localStorage.setItem('lmdr_auto', JSON.stringify({ channelBase: channelBase, currentPost: currentPost + 1 }));
+
+    currentPost++;
+  }
+
+  autoRunning = false;
+  if (autoTimerInterval) { clearInterval(autoTimerInterval); autoTimerInterval = null; }
+  document.getElementById('a-startbtn').style.display = 'block';
+  document.getElementById('a-stopbtn').style.display = 'none';
+  document.getElementById('a-dot').className = 'dot dot-idle';
+  document.getElementById('a-timer-row').style.display = 'none';
+  document.getElementById('a-status').textContent = 'Done — ' + autoPostsDone + ' posts reacted';
+  logTo('a-log', '🏁 Finished: ' + autoPostsDone + ' posts · ' + autoTotalOk + ' reactions fired', 'log-info');
+}
+
+function autoStop() {
+  autoRunning = false;
+  if (autoAbort) autoAbort.abort();
+  if (autoTimerInterval) { clearInterval(autoTimerInterval); autoTimerInterval = null; }
+  document.getElementById('a-startbtn').style.display = 'block';
+  document.getElementById('a-stopbtn').style.display = 'none';
+  document.getElementById('a-dot').className = 'dot dot-idle';
+  document.getElementById('a-timer-row').style.display = 'none';
+  document.getElementById('a-status').textContent = 'Stopped';
+  logTo('a-log', '⏹ Stopped', 'log-warn');
+}
+
+try {
+  var saved = JSON.parse(localStorage.getItem('lmdr_auto') || 'null');
+  if (saved) {
+    if (saved.channelBase) document.getElementById('a-channel').value = saved.channelBase;
+    if (saved.currentPost) document.getElementById('a-lastpost').value = saved.currentPost;
+    document.getElementById('a-postinfo').textContent = 'Last: #' + (saved.currentPost || '—');
+  }
+} catch(e) {}
+
+// Update start button text on count change
+document.getElementById('p-count').addEventListener('input', function() {
+  document.getElementById('p-start').textContent = '\u{1F680} Start — Send ' + (this.value || 0) + ' Reactions';
+});
+</script>
+</body>
+</html>
