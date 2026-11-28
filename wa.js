@@ -11,6 +11,8 @@ try { pino = require('pino'); } catch {}
 
 const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, 'auth');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Never let a WhatsApp query hang forever
+const withTimeout = (p, ms, what) => Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' timed out')), ms))]);
 
 const state = { status: 'disconnected', number: null, pairCode: null, error: null };
 let sock = null;
@@ -124,7 +126,10 @@ const ready = () => state.status === 'connected' && sock;
 async function resolveChannel(code) {
   if (jidCache.has(code)) return jidCache.get(code);
   if (!ready()) throw new Error('WhatsApp is not linked. Link it in the Auto tab first.');
-  const meta = await sock.newsletterMetadata('invite', code);
+  let meta = null, err = null;
+  try { meta = await withTimeout(sock.newsletterMetadata('invite', code), 20000, 'Channel lookup'); } catch (e) { err = e; }
+  if (!meta && /^\d+$/.test(code)) meta = { id: code + '@newsletter' };
+  if (!meta && err) throw err;
   const jid = meta?.id || meta?.jid;
   if (!jid) throw new Error('Channel not found');
   jidCache.set(code, jid);
@@ -135,8 +140,8 @@ const watched = new Map(); // jid -> code
 async function watch(code) {
   const jid = await resolveChannel(code);
   watched.set(jid, code);
-  try { await sock.newsletterFollow?.(jid); } catch {}           // already following is fine
-  try { await sock.subscribeNewsletterUpdates?.(jid); } catch {}
+  try { await withTimeout(sock.newsletterFollow?.(jid), 15000, 'follow'); } catch {}           // already following is fine
+  try { await withTimeout(sock.subscribeNewsletterUpdates?.(jid), 15000, 'subscribe'); } catch {}
   return jid;
 }
 function resubscribeAll() {
@@ -150,8 +155,8 @@ setInterval(() => { if (ready()) resubscribeAll(); }, 10 * 60 * 1000); // live s
 async function latestPostId(code, jid) {
   if (!ready() || typeof sock.newsletterFetchMessages !== 'function') return 0;
   let res = null;
-  try { res = await sock.newsletterFetchMessages('invite', code, 5); } catch {}
-  if (!res) { try { res = await sock.newsletterFetchMessages('jid', jid, 5); } catch {} }
+  try { res = await withTimeout(sock.newsletterFetchMessages('invite', code, 5), 15000, 'fetch'); } catch {}
+  if (!res) { try { res = await withTimeout(sock.newsletterFetchMessages('jid', jid, 5), 15000, 'fetch'); } catch {} }
   let max = 0;
   const walk = o => {
     if (!o || typeof o !== 'object') return;

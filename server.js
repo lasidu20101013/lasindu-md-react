@@ -19,6 +19,7 @@ const MIN_GAP_MS = Number(process.env.MIN_GAP_MS || 1200); // spacing between up
 // ---------- Persistent state ----------
 let db = { jobs: [], history: [], stats: {} };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { /* first run */ }
+db.jobs.forEach(j => { j.watching = false; });
 let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
@@ -162,7 +163,11 @@ async function tickJob(job) {
       // channel is watched and, as a fallback, ask WhatsApp for the latest post id.
       if (!wa.ready()) return;
       if (!watchedJobs.has(job.id)) {
-        try { job.jid = await wa.watch(job.code); watchedJobs.add(job.id); } catch (e) { job.lastError = e.message; return; }
+        if (job.retryAt && Date.now() < job.retryAt) return;
+        try {
+          job.jid = await wa.watch(job.code); watchedJobs.add(job.id); job.lastError = null; job.watching = true;
+          console.log('[auto] watching', job.code, job.jid);
+        } catch (e) { job.lastError = e.message; job.retryAt = Date.now() + 30000; console.log('[auto] watch failed', e.message); save(); return; }
       }
       if (Date.now() - (job.lastRunAt || 0) < job.interval * 1000) return;
       job.lastRunAt = Date.now();
@@ -196,12 +201,7 @@ async function createJob(o) {
     createdAt: Date.now(), status: 'active', day: today(), todayCount: 0,
     total: 0, posts: 0, fails: 0, rot: 0, lastRunAt: 0, tgChat: o.tgChat || null,
   };
-  if (type === 'new') {
-    if (!wa.ready()) throw new Error('Link WhatsApp first (Auto tab → WhatsApp link)');
-    job.jid = await wa.watch(job.code);
-    watchedJobs.add(job.id);
-    if (!job.postId) job.postId = await wa.latestPostId(job.code, job.jid);
-  }
+  if (type === 'new' && !wa.ready()) throw new Error('Link WhatsApp first (Auto tab → WhatsApp link)');
   db.jobs.unshift(job); save();
   return job;
 }

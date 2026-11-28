@@ -452,8 +452,10 @@ $('#startAuto').onclick = async () => {
   };
   if (!body.emojis.length) return toast('⚠️ Select emojis');
   pushRecent(body.emojis);
+  const sb = $('#startAuto'); sb.disabled = true; sb.textContent = '⏳ Starting...';
   const r = await fetch('/api/auto', { method: 'POST', headers: hdr(), body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false, error: 'Network error' }));
-  if (!r.ok) return toast('❌ ' + r.error);
+  sb.disabled = false; sb.textContent = '▶ Start Auto React';
+  if (!r.ok) { log('Start failed: ' + r.error, 'er'); return toast('❌ ' + r.error); }
   toast('✅ Auto react started'); log(`Daemon spawned :: job ${r.job.id} (${r.job.type})`, 'in'); loadJobs();
 };
 const fmtLeft = j => { if (!j.days) return '∞ days'; const ms = j.createdAt + j.days * 864e5 - Date.now(); if (ms <= 0) return 'ended'; const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5); return `${d}d ${h}h left`; };
@@ -465,7 +467,7 @@ async function loadJobs() {
     return `<div class="job ${j.status}">
       <div class="h"><span class="tag ${j.status}">${j.status}</span><b>${j.type === 'new' ? '🆕 New posts' : '📌 Post #' + j.postId}</b><span style="margin-left:auto;color:var(--mut)">${fmtLeft(j)}</span></div>
       <div class="em">${j.emojis.join(' ')}</div>
-      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: #${j.postId}</span>` : ''}<span>Mode: ${j.mode}</span>${j.lastError ? `<span style="color:var(--red)">⚠ ${esc(j.lastError)}</span>` : ''}<span>Days: ${j.days || '∞'}</span></div>
+      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: ${j.postId ? '#' + j.postId : 'waiting'}</span><span>${j.watching ? '👁 watching' : '⏳ connecting'}</span>` : ''}<span>Mode: ${j.mode}</span>${j.lastError ? `<span style="color:var(--red)">⚠ ${esc(j.lastError)}</span>` : ''}<span>Days: ${j.days || '∞'}</span></div>
       ${j.perDay ? `<div class="prog"><div style="width:${pct}%"></div></div>` : ''}
       <div class="a">${j.status !== 'finished' ? `<button class="btn sm ghost" onclick="jobAct('${j.id}','toggle')">${j.status === 'active' ? '⏸ Pause' : '▶ Resume'}</button>` : ''}<button class="btn sm red" onclick="jobAct('${j.id}','del')">🗑 Delete</button></div>
     </div>`;
