@@ -1,6 +1,6 @@
 {
   "name": "lasindu-md-react",
-  "version": "2.0.0",
+  "version": "4.0.0",
   "description": "LASINDU MD REACT - WhatsApp channel post reactions website with auto react",
   "main": "server.js",
   "scripts": {

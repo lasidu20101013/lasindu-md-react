@@ -17,9 +17,10 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIN_GAP_MS = Number(process.env.MIN_GAP_MS || 1200); // spacing between upstream calls
 
 // ---------- Persistent state ----------
-let db = { jobs: [], history: [], stats: {} };
+let db = { jobs: [], history: [], stats: {}, users: [] };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { /* first run */ }
-db.jobs.forEach(j => { j.watching = false; });
+db.jobs.forEach(j => { j.watching = false; if (!j.owner) j.owner = 'admin'; });
+if (!Array.isArray(db.users)) db.users = [];
 let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
@@ -88,10 +89,10 @@ function callUpstream(link, emoji) {
   return p;
 }
 
-async function reactOnce(link, emoji, source) {
+async function reactOnce(link, emoji, source, owner = null) {
   const r = await callUpstream(link, emoji);
   bumpStats(r.ok);
-  addHistory({ link, emoji, ok: r.ok, source, msg: typeof r.body === 'string' ? r.body : (r.body.message || r.body.msg || '') });
+  addHistory({ link, emoji, ok: r.ok, source, owner, msg: typeof r.body === 'string' ? r.body : (r.body.message || r.body.msg || '') });
   return r;
 }
 
@@ -128,7 +129,7 @@ async function onNewPost(job, newId) {
       let any = false;
       for (const e of pickEmojis(job)) {
         if (job.perDay > 0 && job.todayCount >= job.perDay) break;
-        const r = await reactOnce(buildLink(job.code, id), e, 'auto');
+        const r = await reactOnce(buildLink(job.code, id), e, 'auto', job.owner);
         if (r.ok) { job.todayCount++; job.total++; any = true; } else job.fails++;
       }
       if (any) { job.posts++; notifyJob(job, `reacted to new post #${id}`); }
@@ -155,7 +156,7 @@ async function tickJob(job) {
       job.lastRunAt = Date.now();
       for (const e of pickEmojis(job)) {
         if (job.perDay > 0 && job.todayCount >= job.perDay) break;
-        const r = await reactOnce(buildLink(job.code, job.postId), e, 'auto');
+        const r = await reactOnce(buildLink(job.code, job.postId), e, 'auto', job.owner);
         if (r.ok) { job.todayCount++; job.total++; } else job.fails++;
       }
     } else {
@@ -184,7 +185,12 @@ async function tickJob(job) {
 }
 setInterval(() => db.jobs.forEach(j => tickJob(j).catch(() => {})), 5000);
 
-async function createJob(o) {
+async function createJob(o, who = { id: 'admin', admin: true }) {
+  if (!who.admin) {
+    const u = db.users.find(x => x.key === who.id);
+    const mine = db.jobs.filter(j => j.owner === who.id && j.status !== 'finished').length;
+    if (u && u.maxJobs > 0 && mine >= u.maxJobs) throw new Error(`Job limit reached (${u.maxJobs}). Delete a job first.`);
+  }
   const p = parseLink(o.link);
   if (!p) throw new Error('Invalid channel link');
   const emojis = Array.isArray(o.emojis) ? o.emojis.filter(Boolean) : splitEmojis(o.emojis);
@@ -199,7 +205,7 @@ async function createJob(o) {
     perDay: Math.max(0, Math.min(100000, Number(o.perDay) || 0)),   // 0 = no daily limit
     interval: Math.max(30, Math.min(3600, Number(o.interval) || 60)),
     createdAt: Date.now(), status: 'active', day: today(), todayCount: 0,
-    total: 0, posts: 0, fails: 0, rot: 0, lastRunAt: 0, tgChat: o.tgChat || null,
+    total: 0, posts: 0, fails: 0, rot: 0, lastRunAt: 0, tgChat: o.tgChat || null, owner: who.id,
   };
   if (type === 'new' && !wa.ready()) throw new Error('Link WhatsApp first (Auto tab → WhatsApp link)');
   db.jobs.unshift(job); save();
@@ -216,7 +222,17 @@ function send(res, code, obj) {
 function readBody(req) {
   return new Promise(r => { let b = ''; req.on('data', c => { b += c; if (b.length > 1e5) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(b || '{}')); } catch { r({}); } }); });
 }
-const authed = req => !ADMIN_KEY || req.headers['x-admin-key'] === ADMIN_KEY;
+// Who is calling? Owner (ADMIN_KEY) or a friend with a personal key
+function whoIs(req) {
+  const k = String(req.headers['x-key'] || req.headers['x-admin-key'] || '').trim();
+  if (!ADMIN_KEY) return { id: 'admin', admin: true, name: 'Owner' }; // no key set: single-user mode
+  if (k && k === ADMIN_KEY) return { id: 'admin', admin: true, name: 'Owner' };
+  const u = k && db.users.find(x => x.key === k);
+  if (u && !u.disabled) return { id: u.key, admin: false, name: u.name };
+  return null;
+}
+const authed = req => !!whoIs(req)?.admin;
+const newKey = () => 'LMD-' + Array.from({ length: 8 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random() * 32 | 0]).join('');
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -238,18 +254,60 @@ const server = http.createServer(async (req, res) => {
       const d = today();
       return send(res, 200, { today: db.stats[d] || { ok: 0, fail: 0 }, days: db.stats, activeJobs: db.jobs.filter(j => j.status === 'active').length, date: d });
     }
-    if (p === '/api/history') return send(res, 200, db.history.slice(0, 100));
-    if (p === '/api/history/clear' && req.method === 'POST') { db.history = []; save(); return send(res, 200, { ok: true }); }
+    if (p === '/api/history') {
+      const who = whoIs(req);
+      const list = who?.admin ? db.history : db.history.filter(h => h.source === 'manual' || (who && h.owner === who.id));
+      return send(res, 200, list.slice(0, 100));
+    }
+    if (p === '/api/history/clear' && req.method === 'POST') {
+      if (!authed(req)) return send(res, 401, { ok: false, error: 'Owner only' });
+      db.history = []; save(); return send(res, 200, { ok: true });
+    }
+    if (p === '/api/me') {
+      const who = whoIs(req);
+      if (!who) return send(res, 401, { ok: false, error: 'Invalid key' });
+      const u = db.users.find(x => x.key === who.id);
+      return send(res, 200, { ok: true, ...who, maxJobs: u ? u.maxJobs : 0, open: !ADMIN_KEY });
+    }
+    // ----- Owner: manage friends' keys -----
+    if (p.startsWith('/api/users')) {
+      if (!authed(req)) return send(res, 401, { ok: false, error: 'Owner only' });
+      const key = decodeURIComponent(p.split('/')[3] || '');
+      if (req.method === 'GET') return send(res, 200, db.users.map(u => ({ ...u, jobs: db.jobs.filter(j => j.owner === u.key && j.status !== 'finished').length })));
+      if (req.method === 'POST' && !key) {
+        const b = await readBody(req);
+        const name = String(b.name || '').trim().slice(0, 30);
+        if (!name) return send(res, 400, { ok: false, error: 'Enter a name' });
+        const u = { key: newKey(), name, maxJobs: Math.max(0, Math.min(100, Number(b.maxJobs) || 0)), disabled: false, createdAt: Date.now() };
+        db.users.unshift(u); save(); return send(res, 200, { ok: true, user: u });
+      }
+      const u = db.users.find(x => x.key === key);
+      if (!u) return send(res, 404, { ok: false, error: 'User not found' });
+      if (req.method === 'DELETE') {
+        db.users = db.users.filter(x => x.key !== key);
+        db.jobs = db.jobs.filter(j => j.owner !== key); save();
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && p.endsWith('/toggle')) {
+        u.disabled = !u.disabled;
+        db.jobs.forEach(j => { if (j.owner === key && j.status !== 'finished') j.status = u.disabled ? 'paused' : 'active'; });
+        save(); return send(res, 200, { ok: true, user: u });
+      }
+      return send(res, 404, { ok: false });
+    }
 
     if (p.startsWith('/api/auto')) {
-      if (!authed(req)) return send(res, 401, { ok: false, error: 'Admin key required' });
+      const who = whoIs(req);
+      if (!who) return send(res, 401, { ok: false, error: 'Login with your access key first' });
       const id = p.split('/')[3];
-      if (req.method === 'GET') return send(res, 200, db.jobs.map(j => ({ ...j, todayCount: jobDayCount(j) })));
+      const names = Object.fromEntries(db.users.map(u => [u.key, u.name]));
+      if (req.method === 'GET') return send(res, 200, db.jobs.filter(j => who.admin || j.owner === who.id)
+        .map(j => ({ ...j, todayCount: jobDayCount(j), ownerName: j.owner === 'admin' ? 'Owner' : (names[j.owner] || 'deleted'), owner: undefined, tgChat: undefined })));
       if (req.method === 'POST' && !id) {
-        try { return send(res, 200, { ok: true, job: await createJob(await readBody(req)) }); }
+        try { return send(res, 200, { ok: true, job: await createJob(await readBody(req), who) }); }
         catch (e) { return send(res, 400, { ok: false, error: e.message }); }
       }
-      const job = db.jobs.find(j => j.id === id);
+      const job = db.jobs.find(j => j.id === id && (who.admin || j.owner === who.id));
       if (!job) return send(res, 404, { ok: false, error: 'Job not found' });
       if (req.method === 'DELETE') { db.jobs = db.jobs.filter(j => j.id !== id); save(); return send(res, 200, { ok: true }); }
       if (req.method === 'POST' && p.endsWith('/toggle')) {
@@ -259,14 +317,14 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 404, { ok: false });
     }
-    if (p === '/api/wa/status') return send(res, 200, { ...wa.state, available: wa.available() });
+    if (p === '/api/wa/status') { const a = authed(req); return send(res, 200, { ...wa.state, number: a ? wa.state.number : null, pairCode: a ? wa.state.pairCode : null, available: wa.available() }); }
     if (p === '/api/wa/pair' && req.method === 'POST') {
-      if (!authed(req)) return send(res, 401, { ok: false, error: 'Admin key required' });
+      if (!authed(req)) return send(res, 401, { ok: false, error: 'Owner only' });
       try { const code = await wa.pair((await readBody(req)).number); return send(res, 200, { ok: true, code }); }
       catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     if (p === '/api/wa/logout' && req.method === 'POST') {
-      if (!authed(req)) return send(res, 401, { ok: false, error: 'Admin key required' });
+      if (!authed(req)) return send(res, 401, { ok: false, error: 'Owner only' });
       await wa.logout(); watchedJobs.clear(); return send(res, 200, { ok: true });
     }
     if (p === '/health') return send(res, 200, { ok: true });

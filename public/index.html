@@ -170,7 +170,29 @@ footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spa
 
   <!-- ===== AUTO REACT ===== -->
   <section class="page" id="p-auto">
-    <div class="card">
+    <div class="card" id="accessCard">
+      <h2>🔐 Access <span class="tag" id="meTag" style="margin-left:auto">locked</span></h2>
+      <div id="loginBox">
+        <p class="hint">Auto react needs an access key. Ask the owner for your key.</p>
+        <label>Access key</label>
+        <input id="accKey" type="password" placeholder="LMD-XXXXXXXX">
+        <br><br><button class="btn" id="loginBtn">🔓 Login</button>
+      </div>
+      <div id="meBox" style="display:none">
+        <p class="hint" id="meInfo"></p>
+        <br><button class="btn sm ghost" id="logoutBtn">⏏ Logout</button>
+      </div>
+    </div>
+    <div class="card owner-only" id="usersCard" style="display:none">
+      <h2>👥 Users <button class="btn sm ghost" style="margin-left:auto" onclick="loadUsers()">↻</button></h2>
+      <div class="row">
+        <div><label>Friend's name</label><input id="uName" placeholder="Kasun"></div>
+        <div><label>Max jobs (0 = ∞)</label><input id="uMax" type="number" value="3" min="0"></div>
+      </div>
+      <br><button class="btn" id="addUser">➕ Create access key</button>
+      <div id="users" style="margin-top:14px"></div>
+    </div>
+    <div class="card owner-only" id="waCard" style="display:none">
       <h2>📱 WhatsApp link <span class="tag" id="waTag" style="margin-left:auto">checking</span></h2>
       <p class="hint" id="waInfo">Needed for "Every new post" — the server watches your channel and reacts the moment a post appears.</p>
       <div id="waPairBox">
@@ -184,7 +206,7 @@ footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spa
       </div>
       <div id="waConnBox" style="display:none"><br><button class="btn sm red" id="waLogout">⏏ Unlink WhatsApp</button></div>
     </div>
-    <div class="card">
+    <div class="card need-login" style="display:none">
       <h2>🤖 New auto react</h2>
       <div class="chips" id="autoType">
         <button data-v="new" class="on">🆕 Every new post</button>
@@ -210,12 +232,10 @@ footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spa
         <div><label>Per day (0 = ∞)</label><input type="number" id="aPerDay" value="50" min="0"></div>
         <div id="intWrap"><label>Check every (sec)</label><input type="number" id="aInterval" value="60" min="10"></div>
       </div>
-      <label>Admin key (only if set on server)</label>
-      <input id="adminKey" type="password" placeholder="optional">
-      <br><br>
+      <br>
       <button class="btn" id="startAuto">▶ Start Auto React</button>
     </div>
-    <div class="card">
+    <div class="card need-login" style="display:none">
       <h2>📋 Jobs <button class="btn sm ghost" style="margin-left:auto" onclick="loadJobs()">↻</button></h2>
       <div id="jobs"><p class="hint">No jobs yet.</p></div>
     </div>
@@ -385,7 +405,7 @@ const pushRecent = arr => { let r = store.get('recent', []); r = [...arr, ...r.f
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
-  ({ auto: () => { loadJobs(); loadWa(); }, stats: loadStats, hist: loadHist })[b.dataset.p]?.();
+  ({ auto: loadMe, stats: loadStats, hist: loadHist })[b.dataset.p]?.();
   window.scrollTo(0, 0);
 });
 function chipGroup(sel, cb) {
@@ -440,11 +460,62 @@ const autoType = chipGroup('#autoType', v => {
 });
 const aMode = chipGroup('#aMode');
 const aDays = chipGroup('#aDays', () => $('#aDaysCustom').value = '');
-$('#adminKey').value = store.get('adminKey', '');
-const hdr = () => ({ 'Content-Type': 'application/json', 'x-admin-key': $('#adminKey').value });
+// ---------- Access / login ----------
+let ME = null;
+if (!store.get('accessKey', '') && store.get('adminKey', '')) store.set('accessKey', store.get('adminKey', '')); // migrate old key
+const hdr = () => ({ 'Content-Type': 'application/json', 'x-key': store.get('accessKey', '') });
+async function loadMe() {
+  const r = await fetch('/api/me', { headers: hdr() }).then(r => r.json()).catch(() => null);
+  ME = r && r.ok ? r : null;
+  const owner = !!ME?.admin;
+  $('#loginBox').style.display = ME ? 'none' : ''; $('#meBox').style.display = ME ? '' : 'none';
+  document.querySelectorAll('.need-login').forEach(e => e.style.display = ME ? '' : 'none');
+  document.querySelectorAll('.owner-only').forEach(e => e.style.display = owner ? '' : 'none');
+  $('#meTag').textContent = ME ? (owner ? 'owner' : 'user') : 'locked';
+  $('#meTag').className = 'tag ' + (ME ? 'active' : '');
+  $('#accessCard').style.display = ME && ME.open ? 'none' : '';
+  if (ME) {
+    const wa = await fetch('/api/wa/status').then(r => r.json()).catch(() => ({}));
+    $('#meInfo').innerHTML = `Logged in as <b style="color:var(--acc)">${esc(ME.name)}</b>${owner ? ' (owner)' : ` · Job limit: ${ME.maxJobs || '∞'}`}<br>Post detector: ${wa.status === 'connected' ? '🟢 online' : '🔴 offline'}`;
+    loadJobs(); if (owner) { loadWa(); loadUsers(); }
+  }
+  return ME;
+}
+$('#loginBtn').onclick = async () => {
+  store.set('accessKey', $('#accKey').value.trim());
+  const me = await loadMe();
+  if (!me) { store.set('accessKey', ''); return toast('❌ Wrong access key'); }
+  toast(`✅ Welcome ${me.name}`); log(`Access granted :: ${me.name}`, 'in');
+};
+$('#accKey').onkeydown = e => { if (e.key === 'Enter') $('#loginBtn').click(); };
+$('#logoutBtn').onclick = () => { store.set('accessKey', ''); $('#accKey').value = ''; loadMe(); toast('Logged out'); };
+
+// ---------- Owner: users ----------
+async function loadUsers() {
+  const r = await fetch('/api/users', { headers: hdr() }).then(r => r.json()).catch(() => null);
+  if (!Array.isArray(r)) return;
+  $('#users').innerHTML = r.length ? r.map(u => `<div class="job ${u.disabled ? 'paused' : ''}">
+      <div class="h"><span class="tag ${u.disabled ? 'paused' : 'active'}">${u.disabled ? 'disabled' : 'active'}</span><b>${esc(u.name)}</b><span style="margin-left:auto;color:var(--mut)">jobs ${u.jobs}/${u.maxJobs || '∞'}</span></div>
+      <div class="em" style="font-size:15px;color:var(--acc);letter-spacing:1px;cursor:pointer" onclick="copyKey('${u.key}','${esc(u.name)}')" title="Tap to copy">🔑 ${u.key}</div>
+      <div class="a"><button class="btn sm ghost" onclick="copyKey('${u.key}','${esc(u.name)}')">📋 Copy</button><button class="btn sm ghost" onclick="userAct('${u.key}','toggle')">${u.disabled ? '▶ Enable' : '⏸ Disable'}</button><button class="btn sm red" onclick="userAct('${u.key}','del')">🗑</button></div>
+    </div>`).join('') : '<p class="hint">No users yet. Create a key for each friend.</p>';
+}
+function copyKey(k, name) {
+  const msg = `⚡ LASINDU MD REACT\nHi ${name}! Your access key: ${k}\nOpen ${location.origin} → Auto → Login`;
+  navigator.clipboard?.writeText(msg).then(() => toast('Key + message copied'), () => toast(k));
+}
+async function userAct(k, a) {
+  if (a === 'del' && !confirm('Delete this user and all their jobs?')) return;
+  await fetch('/api/users/' + encodeURIComponent(k) + (a === 'toggle' ? '/toggle' : ''), { method: a === 'del' ? 'DELETE' : 'POST', headers: hdr() });
+  loadUsers(); loadJobs();
+}
+$('#addUser').onclick = async () => {
+  const r = await fetch('/api/users', { method: 'POST', headers: hdr(), body: JSON.stringify({ name: $('#uName').value, maxJobs: $('#uMax').value }) }).then(r => r.json()).catch(() => ({ ok: false, error: 'Network error' }));
+  if (!r.ok) return toast('❌ ' + r.error);
+  $('#uName').value = ''; toast('✅ Key created: ' + r.user.key); log(`User created :: ${r.user.name}`, 'in'); loadUsers();
+};
 
 $('#startAuto').onclick = async () => {
-  store.set('adminKey', $('#adminKey').value);
   const body = {
     type: autoType(), link: $('#aLink').value.trim(), emojis: P2.get(), mode: aMode(),
     days: $('#aDaysCustom').value !== '' ? +$('#aDaysCustom').value : +aDays(),
@@ -465,7 +536,7 @@ async function loadJobs() {
   $('#jobs').innerHTML = r.length ? r.map(j => {
     const pct = j.perDay ? Math.min(100, j.todayCount / j.perDay * 100) : 0;
     return `<div class="job ${j.status}">
-      <div class="h"><span class="tag ${j.status}">${j.status}</span><b>${j.type === 'new' ? '🆕 New posts' : '📌 Post #' + j.postId}</b><span style="margin-left:auto;color:var(--mut)">${fmtLeft(j)}</span></div>
+      <div class="h"><span class="tag ${j.status}">${j.status}</span>${ME?.admin && j.ownerName !== 'Owner' ? `<span class="tag">👤 ${esc(j.ownerName)}</span>` : ''}<b>${j.type === 'new' ? '🆕 New posts' : '📌 Post #' + j.postId}</b><span style="margin-left:auto;color:var(--mut)">${fmtLeft(j)}</span></div>
       <div class="em">${j.emojis.join(' ')}</div>
       <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: ${j.postId ? '#' + j.postId : 'waiting'}</span><span>${j.watching ? '👁 watching' : '⏳ connecting'}</span>` : ''}<span>Mode: ${j.mode}</span>${j.lastError ? `<span style="color:var(--red)">⚠ ${esc(j.lastError)}</span>` : ''}<span>Days: ${j.days || '∞'}</span></div>
       ${j.perDay ? `<div class="prog"><div style="width:${pct}%"></div></div>` : ''}
@@ -491,7 +562,6 @@ async function loadWa() {
   return s;
 }
 $('#waPairBtn').onclick = async () => {
-  store.set('adminKey', $('#adminKey').value);
   $('#waPairBtn').disabled = true; $('#waPairBtn').textContent = '⏳ Generating...';
   const r = await fetch('/api/wa/pair', { method: 'POST', headers: hdr(), body: JSON.stringify({ number: $('#waNum').value }) }).then(r => r.json()).catch(() => ({ ok: false, error: 'Network error' }));
   $('#waPairBtn').disabled = false; $('#waPairBtn').textContent = '🔑 Get pair code';
@@ -517,11 +587,11 @@ async function loadStats() {
   $('#bars').innerHTML = days.map(([d, v]) => `<div><b style="color:var(--txt)">${v}</b><i style="height:${v / max * 100}%"></i>${d.slice(5)}</div>`).join('');
 }
 async function loadHist() {
-  const h = await fetch('/api/history').then(r => r.json()).catch(() => []);
+  const h = await fetch('/api/history', { headers: hdr() }).then(r => r.json()).catch(() => []);
   $('#hist').innerHTML = h.length ? h.map(x => `<div class="hist"><span class="em">${x.emoji}</span><span class="l">${esc(x.link.replace('https://whatsapp.com/channel/', ''))}<br><small>${x.source} • ${new Date(x.at).toLocaleString()}</small></span><span>${x.ok ? '✅' : '❌'}</span></div>`).join('') : '<p class="hint">Nothing yet.</p>';
 }
-$('#clearHist').onclick = async () => { await fetch('/api/history/clear', { method: 'POST' }); loadHist(); };
-refreshToday(); setInterval(() => { refreshToday(); if ($('#p-auto').classList.contains('on')) loadJobs(); }, 15000);
+$('#clearHist').onclick = async () => { const r = await fetch('/api/history/clear', { method: 'POST', headers: hdr() }).then(r => r.json()).catch(() => ({})); if (!r.ok) return toast('Owner only'); loadHist(); };
+loadMe(); refreshToday(); setInterval(() => { refreshToday(); if ($('#p-auto').classList.contains('on') && ME) loadJobs(); }, 15000);
 </script>
 </body>
 </html>
