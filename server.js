@@ -180,6 +180,146 @@ async function handleReact(chatId, args) {
   );
 }
 
+/* ===== AUTO REACT ===== */
+const autoJobs = {}; // chatId -> { active, channelId, emojis, count, postNum, interval }
+
+function checkPostExists(postLink, emoji) {
+  const reqPath = '/api/react?link=' + encodeURIComponent(postLink) + '&emoji=' + encodeURIComponent(emoji) + '&_check=' + Date.now();
+  return new Promise((resolve) => {
+    http.get('http://127.0.0.1:' + PORT + reqPath, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => {
+        try { const data = JSON.parse(body); resolve(data.status === 'Success'); }
+        catch(e) { resolve(false); }
+      });
+    }).on('error', () => resolve(false));
+  });
+}
+
+async function autoReactLoop(chatId) {
+  const job = autoJobs[chatId];
+  if (!job || !job.active) return;
+
+  const baseLink = 'https://whatsapp.com/channel/' + job.channelId + '/';
+  const testEmoji = job.emojis[0];
+
+  // Status message
+  const statusMsg = await sendMsg(chatId,
+    '🔄 <b>AUTO REACT ACTIVE</b>\n\n' +
+    '📌 Channel: <code>' + job.channelId + '</code>\n' +
+    '😀 Emojis: ' + job.emojis.join(' ') + '\n' +
+    '🔢 Per post: ' + job.count + '\n' +
+    '⏳ Waiting for post #' + job.postNum + '...\n\n' +
+    'Use /stopauto to stop'
+  );
+  const msgId = statusMsg.result && statusMsg.result.message_id;
+
+  while (job.active) {
+    const postLink = baseLink + job.postNum;
+    const exists = await checkPostExists(postLink, testEmoji);
+
+    if (exists) {
+      // Post found! Blast reactions
+      if (msgId) editMsg(chatId, msgId,
+        '🔥 <b>POST #' + job.postNum + ' FOUND!</b>\n\n' +
+        '⚡ Blasting ' + job.count + ' reactions...'
+      );
+
+      // Fire reactions
+      const batchSize = 50;
+      let sent = 0;
+      for (let i = 0; i < job.count && job.active; i += batchSize) {
+        const end = Math.min(i + batchSize, job.count);
+        const promises = [];
+        for (let j = i; j < end; j++) {
+          const emoji = job.emojis[j % job.emojis.length];
+          promises.push(fireReact(postLink, emoji));
+        }
+        await Promise.all(promises);
+        sent = end;
+      }
+
+      sendMsg(chatId,
+        '✅ <b>Post #' + job.postNum + '</b> — ' + sent + ' reactions blasted! ' + job.emojis.join(' ')
+      );
+
+      // Move to next post
+      job.postNum++;
+
+      // Update status for next post
+      if (msgId) editMsg(chatId, msgId,
+        '🔄 <b>AUTO REACT ACTIVE</b>\n\n' +
+        '📌 Channel: <code>' + job.channelId + '</code>\n' +
+        '😀 Emojis: ' + job.emojis.join(' ') + '\n' +
+        '🔢 Per post: ' + job.count + '\n' +
+        '⏳ Waiting for post #' + job.postNum + '...\n' +
+        '🕐 Checking every ' + job.interval + 's\n\n' +
+        'Use /stopauto to stop'
+      );
+    }
+
+    // Wait before next check
+    await new Promise(r => setTimeout(r, job.interval * 1000));
+  }
+
+  if (msgId) editMsg(chatId, msgId,
+    '🛑 <b>AUTO REACT STOPPED</b>\n\n' +
+    '📌 Last checked post: #' + job.postNum
+  );
+}
+
+async function handleAutoReact(chatId, args) {
+  // /auto <channel_link> <start_post> <emojis...> <count> [interval]
+  if (args.length < 4) {
+    return sendMsg(chatId,
+      '🔄 <b>Auto React Usage:</b>\n\n' +
+      '<code>/auto [channel_link] [start_post#] [emojis] [count]</code>\n\n' +
+      '📌 <b>Example:</b>\n' +
+      '<code>/auto https://whatsapp.com/channel/xxx 105 ❤️ 🔥 👍 2500</code>\n\n' +
+      'This will watch from post 105 onwards.\n' +
+      'When a new post appears, it blasts reactions automatically!\n\n' +
+      'Optional: add check interval in seconds at the end:\n' +
+      '<code>/auto https://whatsapp.com/channel/xxx 105 ❤️ 2500 10</code>\n' +
+      '(checks every 10 seconds, default is 5)'
+    );
+  }
+
+  const link = args[0];
+  if (!link.includes('whatsapp.com/channel/')) {
+    return sendMsg(chatId, '❌ Invalid WhatsApp channel link.');
+  }
+
+  // Extract channel ID from link
+  const match = link.match(/channel\/([^/]+)/);
+  if (!match) return sendMsg(chatId, '❌ Cannot extract channel ID.');
+  const channelId = match[1];
+
+  const startPost = parseInt(args[1]);
+  if (isNaN(startPost)) return sendMsg(chatId, '❌ Invalid start post number.');
+
+  const count = parseInt(args[args.length - 1]);
+  const countOrInterval = parseInt(args[args.length - 2]);
+
+  let emojis, interval = 5;
+  if (!isNaN(count) && !isNaN(countOrInterval) && countOrInterval > 100) {
+    // Last is interval, second-last is count
+    emojis = args.slice(2, args.length - 2);
+    interval = count;
+    // swap
+    const realCount = countOrInterval;
+    autoJobs[chatId] = { active: true, channelId, emojis, count: realCount, postNum: startPost, interval };
+  } else {
+    emojis = args.slice(2, args.length - 1);
+    autoJobs[chatId] = { active: true, channelId, emojis, count, postNum: startPost, interval };
+  }
+
+  if (emojis.length === 0) return sendMsg(chatId, '❌ Provide at least one emoji.');
+  if (isNaN(autoJobs[chatId].count)) return sendMsg(chatId, '❌ Invalid count.');
+
+  autoReactLoop(chatId);
+}
+
 async function handleMessage(msg) {
   const chatId = msg.chat.id;
   const text = (msg.text || '').trim();
@@ -190,11 +330,13 @@ async function handleMessage(msg) {
       'WhatsApp Channel Reaction Tool 🔥\n\n' +
       '<b>Commands:</b>\n' +
       '/react - Send reactions to a post\n' +
-      '/stop - Stop active reaction job\n\n' +
-      '📌 <b>Usage:</b>\n' +
+      '/auto - Auto react to new posts\n' +
+      '/stop - Stop react job\n' +
+      '/stopauto - Stop auto react\n\n' +
+      '📌 <b>React:</b>\n' +
       '<code>/react [link] [emojis] [count]</code>\n\n' +
-      '<b>Example:</b>\n' +
-      '<code>/react https://whatsapp.com/channel/xxx/123 ❤️ 🔥 2500</code>\n\n' +
+      '📌 <b>Auto React:</b>\n' +
+      '<code>/auto [channel_link] [start_post#] [emojis] [count]</code>\n\n' +
       '🌐 Website: lasindu-md-react-production.up.railway.app'
     );
   }
@@ -202,14 +344,27 @@ async function handleMessage(msg) {
   if (text === '/stop') {
     if (activeJobs[chatId]) {
       activeJobs[chatId] = false;
-      return sendMsg(chatId, '🛑 Stopping...');
+      return sendMsg(chatId, '🛑 Stopping react...');
     }
-    return sendMsg(chatId, '❌ No active job to stop.');
+    return sendMsg(chatId, '❌ No active react job.');
+  }
+
+  if (text === '/stopauto') {
+    if (autoJobs[chatId] && autoJobs[chatId].active) {
+      autoJobs[chatId].active = false;
+      return sendMsg(chatId, '🛑 Stopping auto react...');
+    }
+    return sendMsg(chatId, '❌ No active auto react job.');
   }
 
   if (text.startsWith('/react')) {
     const args = text.split(/\s+/).slice(1);
     return handleReact(chatId, args);
+  }
+
+  if (text.startsWith('/auto')) {
+    const args = text.split(/\s+/).slice(1);
+    return handleAutoReact(chatId, args);
   }
 }
 
