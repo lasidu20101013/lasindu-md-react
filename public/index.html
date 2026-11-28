@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#0b0f14">
+<title>LASINDU MD REACT — WhatsApp Channel Reactions</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<style>
+:root{--bg:#020604;--card:rgba(4,18,10,.78);--card2:rgba(0,30,14,.6);--line:#0f5a2e;--txt:#c9ffd9;--mut:#4fa96f;--acc:#00ff66;--acc2:#00c94f;--red:#ff2e55;--yel:#ffd000;--cy:#00e5ff;--r:6px;--mono:"Fira Code","JetBrains Mono",ui-monospace,"Cascadia Code",Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg)}
+body{font-family:var(--mono);background:transparent;color:var(--txt);min-height:100vh;padding-bottom:84px;overflow-x:hidden}
+#matrix{position:fixed;inset:0;z-index:-2;opacity:.35}
+body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px);animation:flick 4s infinite}
+body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at center,transparent 40%,#000 100%)}
+@keyframes flick{0%,100%{opacity:.9}50%{opacity:.75}52%{opacity:.95}}
+/* boot screen */
+#boot{position:fixed;inset:0;background:#000;z-index:100;padding:24px;font-size:13px;color:var(--acc);overflow:hidden;transition:opacity .6s}
+#boot.done{opacity:0;pointer-events:none}
+#boot pre{white-space:pre-wrap;line-height:1.6;text-shadow:0 0 6px var(--acc)}
+#boot .ok{color:var(--acc)}#boot .w{color:var(--yel)}
+.cursor:after{content:"█";animation:blink 1s steps(1) infinite;margin-left:2px}
+@keyframes blink{50%{opacity:0}}
+header{display:flex;align-items:center;gap:12px;padding:18px 18px 6px;max-width:760px;margin:auto}
+.logo{width:46px;height:46px;border:1px solid var(--acc);border-radius:8px;display:grid;place-items:center;font-size:22px;box-shadow:0 0 18px #00ff6655,inset 0 0 12px #00ff6633;animation:pulse 2.5s infinite;background:#00150a}
+@keyframes pulse{50%{box-shadow:0 0 30px #00ff66aa,inset 0 0 18px #00ff6655}}
+header h1{font-size:18px;letter-spacing:2px;color:var(--acc);text-shadow:0 0 8px var(--acc);position:relative}
+.glitch{position:relative;display:inline-block}
+.glitch:before,.glitch:after{content:attr(data-t);position:absolute;left:0;top:0;width:100%;overflow:hidden}
+.glitch:before{color:var(--cy);animation:g1 3s infinite linear alternate-reverse;left:2px}
+.glitch:after{color:var(--red);animation:g2 2.4s infinite linear alternate-reverse;left:-2px}
+@keyframes g1{0%,88%{clip-path:inset(100% 0 0 0)}90%{clip-path:inset(10% 0 60% 0)}93%{clip-path:inset(50% 0 20% 0)}96%{clip-path:inset(80% 0 5% 0)}100%{clip-path:inset(100% 0 0 0)}}
+@keyframes g2{0%,85%{clip-path:inset(100% 0 0 0)}87%{clip-path:inset(60% 0 10% 0)}91%{clip-path:inset(20% 0 55% 0)}95%{clip-path:inset(0 0 85% 0)}100%{clip-path:inset(100% 0 0 0)}}
+header p{font-size:11px;color:var(--mut)}
+.pill{margin-left:auto;font-size:11px;padding:6px 10px;border:1px solid var(--line);color:var(--mut);white-space:nowrap;border-radius:4px;background:#000a}
+.pill b{color:var(--acc);text-shadow:0 0 6px var(--acc)}
+.live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acc);margin-right:6px;box-shadow:0 0 8px var(--acc);animation:blink 1.2s infinite}
+main{max-width:760px;margin:auto;padding:10px 14px}
+.page{display:none}.page.on{display:block;animation:boot .45s ease}
+@keyframes boot{0%{opacity:0;transform:translateY(8px);filter:blur(3px)}60%{filter:blur(0)}100%{opacity:1;transform:none}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;position:relative;backdrop-filter:blur(3px);box-shadow:0 0 0 1px #00ff6610,0 0 24px #00ff6612}
+.card:before,.card:after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--acc)}
+.card:before{top:-1px;left:-1px;border-right:0;border-bottom:0}.card:after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.card h2{font-size:13px;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--acc);text-transform:uppercase;letter-spacing:1.5px}
+.card h2:before{content:">_";color:var(--mut)}
+label{display:block;font-size:11px;color:var(--mut);margin:12px 0 6px;text-transform:uppercase;letter-spacing:1px}
+label:before{content:"$ ";color:var(--acc)}
+input,select,textarea{width:100%;background:#000c;border:1px solid var(--line);color:var(--acc);border-radius:4px;padding:12px;font-size:14px;outline:none;font-family:var(--mono);caret-color:var(--acc);transition:.2s}
+input::placeholder,textarea::placeholder{color:#2d6b45}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 12px #00ff6640}
+textarea{resize:vertical;min-height:52px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.btn{border:1px solid var(--acc);border-radius:4px;padding:14px;font-weight:700;font-size:14px;cursor:pointer;background:#00ff6615;color:var(--acc);width:100%;font-family:var(--mono);letter-spacing:2px;text-transform:uppercase;position:relative;overflow:hidden;transition:.2s;text-shadow:0 0 6px var(--acc)}
+.btn:before{content:"";position:absolute;top:0;left:-100%;width:60%;height:100%;background:linear-gradient(90deg,transparent,#00ff6650,transparent);animation:sweep 2.8s infinite}
+@keyframes sweep{to{left:150%}}
+.btn:hover{background:var(--acc);color:#000;text-shadow:none;box-shadow:0 0 24px var(--acc)}
+.btn:active{transform:scale(.98)}.btn:disabled{opacity:.5}
+.btn.ghost{border-color:var(--line);color:var(--mut);background:#000a;text-shadow:none;letter-spacing:1px}
+.btn.ghost:before,.btn.sm:before{display:none}
+.btn.sm{padding:7px 12px;font-size:11px;width:auto}
+.btn.red{border-color:var(--red);color:var(--red);background:#ff2e5512;text-shadow:0 0 6px var(--red)}
+.btn.red:hover{background:var(--red);color:#000}
+.btn.running{border-color:var(--red);color:var(--red);background:#ff2e5515;animation:alarm 1s infinite}
+@keyframes alarm{50%{box-shadow:0 0 22px var(--red)}}
+.inwrap{position:relative}.inwrap .btn{position:absolute;right:6px;top:6px;padding:6px 10px;font-size:11px}
+/* emoji picker */
+.picker{background:#000b;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.ptop{display:flex;gap:8px;padding:10px;border-bottom:1px solid var(--line)}
+.ptop input{padding:9px 12px;font-size:13px}
+.cats{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.cats button{flex:0 0 auto;background:none;border:0;font-size:20px;padding:9px 11px;cursor:pointer;opacity:.4;border-bottom:2px solid transparent;filter:grayscale(.6);transition:.2s}
+.cats button.on{opacity:1;border-color:var(--acc);filter:none;background:#00ff6612}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:2px;padding:8px;height:250px;overflow-y:auto;align-content:start;scrollbar-color:var(--line) transparent}
+.grid .e{font-size:26px;height:42px;display:grid;place-items:center;border-radius:4px;cursor:pointer;user-select:none;position:relative;transition:transform .12s}
+.grid .e:hover{background:#00ff6615;transform:scale(1.15)}
+.grid .e.sel{background:#00ff6625;outline:1px solid var(--acc);box-shadow:0 0 12px #00ff6660;animation:pop .25s}
+@keyframes pop{50%{transform:scale(1.3)}}
+.grid .e.sel:after{content:"✓";position:absolute;right:1px;top:0;font-size:9px;background:var(--acc);color:#000;border-radius:2px;width:13px;height:13px;display:grid;place-items:center;font-weight:900}
+.ctitle{grid-column:1/-1;font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:2px;padding:8px 4px 2px}
+.ctitle:before{content:"// "}
+.tray{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border-top:1px solid var(--line);min-height:52px;align-items:center}
+.tray .t{background:#000;border:1px solid var(--line);border-radius:4px;padding:3px 4px 3px 8px;font-size:20px;display:flex;align-items:center;gap:2px;animation:pop .25s}
+.tray .t i{font-style:normal;font-size:11px;color:var(--mut);cursor:pointer;padding:2px 6px}
+.tray .t.ok{border-color:var(--acc);box-shadow:0 0 10px #00ff6680}.tray .t.bad{border-color:var(--red);box-shadow:0 0 10px #ff2e5580}
+.tray .t.run{border-color:var(--yel);animation:alarm .6s infinite}
+.tray .empty{color:var(--mut);font-size:12px}
+.tray .cnt{margin-left:auto;font-size:11px;color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{background:#000a;border:1px solid var(--line);color:var(--mut);border-radius:4px;padding:8px 12px;font-size:12px;cursor:pointer;font-family:var(--mono);transition:.2s}
+.chips button.on{background:#00ff6620;color:var(--acc);border-color:var(--acc);box-shadow:0 0 12px #00ff6650;text-shadow:0 0 6px var(--acc)}
+.prog{height:6px;background:#000;border:1px solid var(--line);border-radius:2px;overflow:hidden;margin-top:12px}
+.prog div{height:100%;width:0;background:repeating-linear-gradient(45deg,var(--acc) 0 8px,var(--acc2) 8px 16px);box-shadow:0 0 10px var(--acc);transition:width .3s;animation:stripes .6s linear infinite;background-size:22px 22px}
+@keyframes stripes{to{background-position:22px 0}}
+.status{font-size:12px;color:var(--mut);margin-top:8px;text-align:center}
+/* terminal log */
+.term{background:#000;border:1px solid var(--line);border-radius:4px;margin-top:14px;font-size:11.5px;line-height:1.7}
+.term .bar{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--line);color:var(--mut);font-size:11px}
+.term .bar i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.term .body{height:160px;overflow-y:auto;padding:8px 10px;color:var(--acc)}
+.term .body div{animation:type .2s steps(10);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes type{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.term .er{color:var(--red)}.term .in{color:var(--cy)}.term .wa{color:var(--yel)}
+/* jobs/history */
+.job{background:#000b;border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:4px;padding:12px;margin-bottom:10px}
+.job.paused{border-left-color:var(--yel)}.job.finished{border-left-color:var(--mut);opacity:.7}
+.job .h{display:flex;align-items:center;gap:8px;font-size:12px}
+.job .em{font-size:20px;margin:8px 0;word-break:break-all}
+.tag{font-size:10px;padding:3px 8px;border-radius:2px;border:1px solid var(--line);text-transform:uppercase;letter-spacing:1px;color:var(--mut)}
+.tag.active{color:var(--acc);border-color:var(--acc);animation:pulse 2s infinite}.tag.paused{color:var(--yel);border-color:var(--yel)}
+.job .m{font-size:11px;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px 14px}.job .m b{color:var(--acc)}
+.job .a{display:flex;gap:8px;margin-top:10px}
+.hist{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:12px;animation:boot .3s}
+.hist .em{font-size:22px}.hist .l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:#000b;border:1px solid var(--line);border-radius:4px;padding:14px;text-align:center}
+.stat b{display:block;font-size:26px;text-shadow:0 0 10px currentColor}.stat span{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:1px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:140px;margin-top:8px}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:10px;color:var(--mut);gap:4px}
+.bars i{width:100%;background:linear-gradient(var(--acc),#003d18);border-radius:2px;min-height:2px;box-shadow:0 0 10px #00ff6660;animation:grow .8s ease-out}
+@keyframes grow{from{transform:scaleY(0);transform-origin:bottom}}
+nav{position:fixed;bottom:0;left:0;right:0;background:#000d;backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:center;z-index:9;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:190px;background:none;border:0;color:var(--mut);padding:10px 0 12px;font-size:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font-family:var(--mono);text-transform:uppercase;letter-spacing:1px;position:relative}
+nav button span{font-size:19px;filter:grayscale(1);opacity:.6}
+nav button.on{color:var(--acc);text-shadow:0 0 6px var(--acc)}nav button.on span{filter:none;opacity:1}
+nav button.on:before{content:"";position:absolute;top:0;left:25%;right:25%;height:2px;background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(20px);background:#000;border:1px solid var(--acc);color:var(--acc);padding:12px 18px;border-radius:4px;font-size:13px;opacity:0;transition:.25s;z-index:60;max-width:90%;box-shadow:0 0 20px #00ff6650}
+.toast:before{content:"[sys] ";color:var(--mut)}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.hint{font-size:11.5px;color:var(--mut);margin-top:8px;line-height:1.6}
+footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spacing:1px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="matrix"></canvas>
+<div id="boot"><pre id="bootTxt"></pre></div>
+<header>
+  <div class="logo">⚡</div>
+  <div><h1 class="glitch" data-t="LASINDU MD REACT">LASINDU MD REACT</h1><p id="sub" class="cursor"></p></div>
+  <div class="pill"><span class="live"></span>TODAY <b id="todayOk">0</b></div>
+</header>
+
+<main>
+  <!-- ===== POST REACT ===== -->
+  <section class="page on" id="p-react">
+    <div class="card">
+      <h2>🔗 Post link(s)</h2>
+      <div class="inwrap">
+        <textarea id="links" rows="2" placeholder="https://whatsapp.com/channel/0029Vb.../554&#10;(one link per line for multiple posts)"></textarea>
+        <button class="btn sm ghost" id="pasteBtn">Paste</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>😀 Choose emojis <span class="tag" style="margin-left:auto">multi-select</span></h2>
+      <div id="picker1"></div>
+      <div class="row">
+        <div><label>Repeat each emoji</label><input type="number" id="repeat" value="1" min="1" max="50"></div>
+        <div><label>Delay between (sec)</label><input type="number" id="delay" value="1.5" min="0" step="0.5"></div>
+      </div>
+    </div>
+
+    <button class="btn" id="sendBtn">⚡ Send Reactions</button>
+    <div class="prog"><div id="bar"></div></div>
+    <div class="status" id="status">Select emojis and paste a post link</div>
+    <div class="term"><div class="bar"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>&nbsp; root@lasindu-md:~/react</div><div class="body" id="term"></div></div>
+  </section>
+
+  <!-- ===== AUTO REACT ===== -->
+  <section class="page" id="p-auto">
+    <div class="card">
+      <h2>🤖 New auto react</h2>
+      <div class="chips" id="autoType">
+        <button data-v="new" class="on">🆕 Every new post</button>
+        <button data-v="post">📌 One post daily</button>
+      </div>
+      <p class="hint" id="typeHint">Paste the link of the channel's latest post. Every new post after it gets reacted automatically.</p>
+      <label>Channel / post link</label>
+      <input id="aLink" placeholder="https://whatsapp.com/channel/0029Vb.../554">
+      <label>Emojis</label>
+      <div id="picker2"></div>
+      <label>React with</label>
+      <div class="chips" id="aMode">
+        <button data-v="all" class="on">All selected</button>
+        <button data-v="rotate">One by one (rotate)</button>
+        <button data-v="random">Random one</button>
+      </div>
+      <label>How many days?</label>
+      <div class="chips" id="aDays">
+        <button data-v="1">1 day</button><button data-v="3">3</button><button data-v="7" class="on">7</button><button data-v="15">15</button><button data-v="30">30</button><button data-v="0">∞ Unlimited</button>
+      </div>
+      <input type="number" id="aDaysCustom" placeholder="Custom days (optional)" style="margin-top:8px" min="0" max="365">
+      <div class="row">
+        <div><label>Per day (0 = ∞)</label><input type="number" id="aPerDay" value="50" min="0"></div>
+        <div id="intWrap"><label>Check every (sec)</label><input type="number" id="aInterval" value="60" min="10"></div>
+      </div>
+      <label>Admin key (only if set on server)</label>
+      <input id="adminKey" type="password" placeholder="optional">
+      <br><br>
+      <button class="btn" id="startAuto">▶ Start Auto React</button>
+    </div>
+    <div class="card">
+      <h2>📋 Jobs <button class="btn sm ghost" style="margin-left:auto" onclick="loadJobs()">↻</button></h2>
+      <div id="jobs"><p class="hint">No jobs yet.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== STATS ===== -->
+  <section class="page" id="p-stats">
+    <div class="card">
+      <h2>📊 Today</h2>
+      <div class="stats">
+        <div class="stat"><b id="sOk" style="color:var(--acc)">0</b><span>Success</span></div>
+        <div class="stat"><b id="sFail" style="color:var(--red)">0</b><span>Failed</span></div>
+        <div class="stat"><b id="sJobs">0</b><span>Active jobs</span></div>
+      </div>
+    </div>
+    <div class="card"><h2>📈 Last 7 days</h2><div class="bars" id="bars"></div></div>
+  </section>
+
+  <!-- ===== HISTORY ===== -->
+  <section class="page" id="p-hist">
+    <div class="card">
+      <h2>🕘 History <button class="btn sm ghost" style="margin-left:auto" id="clearHist">Clear</button></h2>
+      <div id="hist"><p class="hint">Nothing yet.</p></div>
+    </div>
+  </section>
+  <footer>[ © LASINDU MD :: SYSTEM ONLINE ]</footer>
+</main>
+
+<nav>
+  <button class="on" data-p="react"><span>⚡</span>React</button>
+  <button data-p="auto"><span>🤖</span>Auto</button>
+  <button data-p="stats"><span>📊</span>Stats</button>
+  <button data-p="hist"><span>🕘</span>History</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script src="emojis.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const toast = (m, ms = 2200) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms); };
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- Emoji picker (full keyboard set, multi-select) ----------
+const CATS = [
+  ['recent', '🕘', 'Recently used'], ['popular', '🔥', 'Popular reactions'], ['smileys', '😀', 'Smileys'], ['people', '👋', 'People & hands'],
+  ['love', '❤️', 'Hearts'], ['nature', '🐶', 'Animals & nature'], ['food', '🍔', 'Food & drink'], ['activity', '⚽', 'Activities'],
+  ['travel', '🚗', 'Travel & places'], ['objects', '💡', 'Objects'], ['symbols', '🔣', 'Symbols'], ['flags', '🏳️', 'Flags']
+];
+const POPULAR = ['👍','❤️','😂','😮','😢','🙏','🔥','😍','🥰','😘','🤩','😎','🥳','💯','👏','🙌','💪','✨','⭐','🌟','💖','💕','💞','❤️‍🔥','😭','🤣','😆','😁','🤯','😱','😡','🤬','💔','👀','🤝','🫶','👑','🎉','🎊','🚀','⚡','💥','🌹','🌸','🇱🇰','🤍','🖤','💙','💚','💛','💜','🧡','🩷','😇','🤗','🫡','😏','😴','🥺','😫'];
+const SEG = new Intl.Segmenter('en', { granularity: 'grapheme' });
+const splitE = s => [...SEG.segment(s)].map(x => x.segment).filter(x => /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(x));
+const flagName = code => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase()) } catch { return code } };
+
+function makePicker(el, key) {
+  let selected = store.get('sel_' + key, []);
+  let cat = 'popular', q = '';
+  el.innerHTML = `<div class="picker">
+    <div class="ptop"><input placeholder="🔍 Search emoji (e.g. heart, fire, laugh)" class="ps"><button class="btn sm ghost pc" title="Clear selection">Clear</button></div>
+    <div class="cats">${CATS.map(c => `<button data-c="${c[0]}" title="${c[2]}" class="${c[0] === cat ? 'on' : ''}">${c[1]}</button>`).join('')}</div>
+    <div class="grid"></div>
+    <div class="ptop" style="border-top:1px solid var(--line);border-bottom:0"><input placeholder="Or type / paste any emoji here ➜" class="pcustom"><button class="btn sm pa">Add</button></div>
+    <div class="tray"></div></div>`;
+  const grid = el.querySelector('.grid'), tray = el.querySelector('.tray');
+  const list = () => {
+    if (q) {
+      const ql = q.toLowerCase();
+      return EMOJIS.filter(e => e[1].includes(ql) || (e[2] === 'flags' && flagName(e[1].slice(5)).toLowerCase().includes(ql)) || e[0] === q).map(e => e[0]);
+    }
+    if (cat === 'recent') return store.get('recent', []);
+    if (cat === 'popular') return POPULAR;
+    const arr = EMOJIS.filter(e => e[2] === cat).map(e => e[0]);
+    if (cat === 'flags') { const i = arr.indexOf('🇱🇰'); if (i > 0) { arr.splice(i, 1); arr.unshift('🇱🇰'); } }
+    return arr;
+  };
+  const names = Object.fromEntries(EMOJIS.map(e => [e[0], e[2] === 'flags' && e[1].startsWith('flag ') ? flagName(e[1].slice(5)) : e[1]]));
+  function renderGrid() {
+    const items = list();
+    const title = q ? `Results for "${esc(q)}" (${items.length})` : CATS.find(c => c[0] === cat)[2];
+    grid.innerHTML = `<div class="ctitle">${title}</div>` + (items.length ? items.map(e => `<div class="e ${selected.includes(e) ? 'sel' : ''}" title="${esc(names[e] || '')}">${e}</div>`).join('') : `<div class="ctitle" style="text-transform:none">Nothing here yet</div>`);
+  }
+  function renderTray() {
+    tray.innerHTML = selected.length
+      ? selected.map((e, i) => `<span class="t" data-i="${i}">${e}<i data-x="${i}">✕</i></span>`).join('') + `<span class="cnt">${selected.length} selected</span>`
+      : `<span class="empty">Tap emojis to select — you can pick as many as you want</span>`;
+    store.set('sel_' + key, selected);
+  }
+  function toggle(e) {
+    const i = selected.indexOf(e);
+    i >= 0 ? selected.splice(i, 1) : selected.push(e);
+    renderGrid(); renderTray();
+  }
+  grid.onclick = ev => { const d = ev.target.closest('.e'); if (d) toggle(d.textContent); };
+  tray.onclick = ev => { const x = ev.target.dataset.x; if (x !== undefined) { selected.splice(+x, 1); renderGrid(); renderTray(); } };
+  el.querySelector('.cats').onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    cat = b.dataset.c; q = ''; el.querySelector('.ps').value = '';
+    el.querySelectorAll('.cats button').forEach(x => x.classList.toggle('on', x === b));
+    renderGrid(); grid.scrollTop = 0;
+  };
+  el.querySelector('.ps').oninput = ev => { q = ev.target.value.trim(); renderGrid(); };
+  el.querySelector('.pc').onclick = () => { selected = []; renderGrid(); renderTray(); };
+  const addCustom = () => {
+    const inp = el.querySelector('.pcustom'); const arr = splitE(inp.value);
+    if (!arr.length) return toast('No emoji found in that text');
+    arr.forEach(e => { if (!selected.includes(e)) selected.push(e); });
+    inp.value = ''; renderGrid(); renderTray();
+  };
+  el.querySelector('.pa').onclick = addCustom;
+  el.querySelector('.pcustom').onkeydown = ev => { if (ev.key === 'Enter') addCustom(); };
+  renderGrid(); renderTray();
+  return {
+    get: () => selected.slice(),
+    mark: (i, cls) => { const t = tray.querySelector(`.t[data-i="${i}"]`); if (t) { t.classList.remove('ok', 'bad', 'run'); if (cls) t.classList.add(cls); } },
+    clearMarks: () => tray.querySelectorAll('.t').forEach(t => t.classList.remove('ok', 'bad', 'run')),
+  };
+}
+
+// ---------- Hacker effects ----------
+(function matrix() {
+  const c = $('#matrix'), x = c.getContext('2d');
+  const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ01ABCDEF<>/{}#$%&@'.split('');
+  let cols, drops, fs = 15;
+  const size = () => { c.width = innerWidth; c.height = innerHeight; cols = Math.ceil(c.width / fs); drops = Array(cols).fill(0).map(() => Math.random() * -50); };
+  size(); addEventListener('resize', size);
+  (function draw() {
+    x.fillStyle = 'rgba(2,6,4,.08)'; x.fillRect(0, 0, c.width, c.height);
+    x.font = fs + 'px monospace';
+    drops.forEach((y, i) => {
+      x.fillStyle = Math.random() > .975 ? '#c9ffd9' : '#00ff66';
+      x.fillText(chars[Math.random() * chars.length | 0], i * fs, y * fs);
+      drops[i] = y * fs > c.height && Math.random() > .975 ? 0 : y + 1;
+    });
+    setTimeout(() => requestAnimationFrame(draw), 45);
+  })();
+})();
+function log(msg, cls = '') {
+  const b = $('#term'); if (!b) return;
+  const d = document.createElement('div'); if (cls) d.className = cls;
+  d.textContent = `[${new Date().toLocaleTimeString('en-GB')}] ${msg}`;
+  b.appendChild(d); while (b.children.length > 120) b.firstChild.remove();
+  b.scrollTop = b.scrollHeight;
+}
+function typeText(el, text, speed = 35) { return new Promise(r => { let i = 0; el.textContent = ''; const t = setInterval(() => { el.textContent += text[i++] || ''; if (i > text.length) { clearInterval(t); r(); } }, speed); }); }
+(async function bootSeq() {
+  const lines = [
+    ['> Initializing LASINDU-MD kernel v2.0 ...', ''], ['> Loading emoji payloads ........ [' + EMOJIS.length + ' OK]', 'ok'],
+    ['> Connecting to react gateway ...', ''], ['> Bypassing firewall ............. [OK]', 'ok'], ['> Spoofing packets ............... [OK]', 'ok'],
+    ['> Auto-react daemon .............. [RUNNING]', 'ok'], ['> ACCESS GRANTED', 'ok']
+  ];
+  const pre = $('#bootTxt'); const seen = sessionStorage.getItem('booted');
+  if (seen) { $('#boot').classList.add('done'); }
+  else {
+    for (const [l, c] of lines) { const s = document.createElement('span'); if (c) s.className = c; pre.appendChild(s); await typeText(s, l + '\n', 12); await new Promise(r => setTimeout(r, 120)); }
+    await new Promise(r => setTimeout(r, 400)); $('#boot').classList.add('done'); sessionStorage.setItem('booted', 1);
+  }
+  setTimeout(() => $('#boot').remove(), 800);
+  log('System online. Waiting for target...', 'in');
+  await typeText($('#sub'), 'WA Channel React System', 45);
+})();
+
+const P1 = makePicker($('#picker1'), 'manual');
+const P2 = makePicker($('#picker2'), 'auto');
+const pushRecent = arr => { let r = store.get('recent', []); r = [...arr, ...r.filter(x => !arr.includes(x))].slice(0, 48); store.set('recent', r); };
+
+// ---------- Navigation ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
+  ({ auto: loadJobs, stats: loadStats, hist: loadHist })[b.dataset.p]?.();
+  window.scrollTo(0, 0);
+});
+function chipGroup(sel, cb) {
+  const g = $(sel);
+  g.onclick = e => { const b = e.target.closest('button'); if (!b) return; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); cb && cb(b.dataset.v); };
+  return () => g.querySelector('.on')?.dataset.v;
+}
+
+// ---------- Manual react ----------
+$('#links').value = store.get('links', '');
+$('#pasteBtn').onclick = async () => { try { $('#links').value = (await navigator.clipboard.readText()).trim(); } catch { toast('Clipboard not allowed — long-press to paste'); } };
+const linkRe = /https?:\/\/(?:www\.)?(?:chat\.)?whatsapp\.com\/channel\/[A-Za-z0-9]+\/\d+/gi;
+let busy = false;
+$('#sendBtn').onclick = async () => {
+  if (busy) { busy = false; return; }
+  const links = [...new Set(($('#links').value.match(linkRe) || []))];
+  const emojis = P1.get();
+  if (!links.length) return toast('⚠️ Paste a valid post link (…/channel/XXXX/123)');
+  if (!emojis.length) return toast('⚠️ Select at least one emoji');
+  store.set('links', $('#links').value); pushRecent(emojis);
+  const rep = Math.max(1, Math.min(50, +$('#repeat').value || 1));
+  const delay = Math.max(0, +$('#delay').value || 0) * 1000;
+  const tasks = [];
+  links.forEach(l => { for (let r = 0; r < rep; r++) emojis.forEach((e, i) => tasks.push({ l, e, i })); });
+  busy = true; $('#sendBtn').textContent = '⏹ ABORT'; $('#sendBtn').classList.add('running'); P1.clearMarks();
+  log(`Target locked: ${links.length} post(s), ${tasks.length} reaction(s)`, 'in');
+  let ok = 0, fail = 0;
+  for (let k = 0; k < tasks.length && busy; k++) {
+    const t = tasks[k]; P1.mark(t.i, 'run');
+    $('#status').textContent = `Sending ${t.e} → post ${t.l.split('/').pop()}  (${k + 1}/${tasks.length})`;
+    try {
+      const r = await fetch(`/api/react?link=${encodeURIComponent(t.l)}&emoji=${encodeURIComponent(t.e)}`).then(r => r.json());
+      r.ok ? ok++ : fail++; P1.mark(t.i, r.ok ? 'ok' : 'bad');
+      log(`${r.ok ? '[+]' : '[-]'} ${t.e} -> post #${t.l.split('/').pop()} ${r.ok ? 'INJECTED' : 'FAILED ' + (r.error || (typeof r.upstream === 'string' ? r.upstream : r.upstream?.message || '')).slice(0, 40)}`, r.ok ? '' : 'er');
+    } catch { fail++; P1.mark(t.i, 'bad'); log(`[-] ${t.e} network error`, 'er'); }
+    $('#bar').style.width = ((k + 1) / tasks.length * 100) + '%';
+    if (k < tasks.length - 1 && busy) await new Promise(r => setTimeout(r, delay));
+  }
+  busy = false; $('#sendBtn').textContent = '⚡ Send Reactions'; $('#sendBtn').classList.remove('running');
+  log(`Attack complete :: success=${ok} failed=${fail}`, fail ? 'wa' : 'in');
+  $('#status').innerHTML = `Done — <b style="color:var(--acc)">✅ ${ok}</b> &nbsp; <b style="color:var(--red)">❌ ${fail}</b>`;
+  toast(fail ? `Finished: ${ok} ok, ${fail} failed` : `✅ All ${ok} reactions sent!`);
+  refreshToday();
+};
+
+// ---------- Auto react ----------
+const autoType = chipGroup('#autoType', v => {
+  $('#typeHint').textContent = v === 'new'
+    ? "Paste the link of the channel's latest post. Every new post after it gets reacted automatically."
+    : 'Paste one post link. It gets the chosen number of reactions every day, spread through the day.';
+  $('#intWrap').style.display = v === 'new' ? '' : 'none';
+});
+const aMode = chipGroup('#aMode');
+const aDays = chipGroup('#aDays', () => $('#aDaysCustom').value = '');
+$('#adminKey').value = store.get('adminKey', '');
+const hdr = () => ({ 'Content-Type': 'application/json', 'x-admin-key': $('#adminKey').value });
+
+$('#startAuto').onclick = async () => {
+  store.set('adminKey', $('#adminKey').value);
+  const body = {
+    type: autoType(), link: $('#aLink').value.trim(), emojis: P2.get(), mode: aMode(),
+    days: $('#aDaysCustom').value !== '' ? +$('#aDaysCustom').value : +aDays(),
+    perDay: +$('#aPerDay').value, interval: +$('#aInterval').value,
+  };
+  if (!body.emojis.length) return toast('⚠️ Select emojis');
+  pushRecent(body.emojis);
+  const r = await fetch('/api/auto', { method: 'POST', headers: hdr(), body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ ok: false, error: 'Network error' }));
+  if (!r.ok) return toast('❌ ' + r.error);
+  toast('✅ Auto react started'); log(`Daemon spawned :: job ${r.job.id} (${r.job.type})`, 'in'); loadJobs();
+};
+const fmtLeft = j => { if (!j.days) return '∞ days'; const ms = j.createdAt + j.days * 864e5 - Date.now(); if (ms <= 0) return 'ended'; const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5); return `${d}d ${h}h left`; };
+async function loadJobs() {
+  const r = await fetch('/api/auto', { headers: hdr() }).then(r => r.json()).catch(() => null);
+  if (!Array.isArray(r)) { $('#jobs').innerHTML = `<p class="hint">${esc(r?.error || 'Could not load jobs')}</p>`; return; }
+  $('#jobs').innerHTML = r.length ? r.map(j => {
+    const pct = j.perDay ? Math.min(100, j.todayCount / j.perDay * 100) : 0;
+    return `<div class="job ${j.status}">
+      <div class="h"><span class="tag ${j.status}">${j.status}</span><b>${j.type === 'new' ? '🆕 New posts' : '📌 Post #' + j.postId}</b><span style="margin-left:auto;color:var(--mut)">${fmtLeft(j)}</span></div>
+      <div class="em">${j.emojis.join(' ')}</div>
+      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: #${j.postId}</span>` : ''}<span>Mode: ${j.mode}</span><span>Days: ${j.days || '∞'}</span></div>
+      ${j.perDay ? `<div class="prog"><div style="width:${pct}%"></div></div>` : ''}
+      <div class="a">${j.status !== 'finished' ? `<button class="btn sm ghost" onclick="jobAct('${j.id}','toggle')">${j.status === 'active' ? '⏸ Pause' : '▶ Resume'}</button>` : ''}<button class="btn sm red" onclick="jobAct('${j.id}','del')">🗑 Delete</button></div>
+    </div>`;
+  }).join('') : '<p class="hint">No jobs yet.</p>';
+}
+async function jobAct(id, a) {
+  if (a === 'del' && !confirm('Delete this job?')) return;
+  await fetch('/api/auto/' + id + (a === 'toggle' ? '/toggle' : ''), { method: a === 'del' ? 'DELETE' : 'POST', headers: hdr() });
+  loadJobs();
+}
+
+// ---------- Stats & history ----------
+async function refreshToday() {
+  const s = await fetch('/api/stats').then(r => r.json()).catch(() => null); if (!s) return null;
+  $('#todayOk').textContent = s.today.ok; return s;
+}
+async function loadStats() {
+  const s = await refreshToday(); if (!s) return;
+  $('#sOk').textContent = s.today.ok; $('#sFail').textContent = s.today.fail; $('#sJobs').textContent = s.activeJobs;
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(Date.now() - i * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' }); days.push([d, s.days[d]?.ok || 0]); }
+  const max = Math.max(1, ...days.map(d => d[1]));
+  $('#bars').innerHTML = days.map(([d, v]) => `<div><b style="color:var(--txt)">${v}</b><i style="height:${v / max * 100}%"></i>${d.slice(5)}</div>`).join('');
+}
+async function loadHist() {
+  const h = await fetch('/api/history').then(r => r.json()).catch(() => []);
+  $('#hist').innerHTML = h.length ? h.map(x => `<div class="hist"><span class="em">${x.emoji}</span><span class="l">${esc(x.link.replace('https://whatsapp.com/channel/', ''))}<br><small>${x.source} • ${new Date(x.at).toLocaleString()}</small></span><span>${x.ok ? '✅' : '❌'}</span></div>`).join('') : '<p class="hint">Nothing yet.</p>';
+}
+$('#clearHist').onclick = async () => { await fetch('/api/history/clear', { method: 'POST' }); loadHist(); };
+refreshToday(); setInterval(() => { refreshToday(); if ($('#p-auto').classList.contains('on')) loadJobs(); }, 15000);
+</script>
+</body>
+</html>

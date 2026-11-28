@@ -1,389 +1,318 @@
+// LASINDU MD REACT — website + API proxy + auto-react scheduler + optional Telegram bot.
+// Zero dependencies: runs with plain Node.js 18+ (Railway, Termux, VPS).
+
 const http = require('http');
-const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { URL } = require('url');
 
 const PORT = process.env.PORT || 3000;
-const REACT_API = 'https://homely-worthy-autotote--sadewrashmika06.replit.app';
-const BOT_TOKEN = '9087443454:AAG_eo499GXdU1HDxUbQlmNCRlj5yGrRgM4';
-const TELEGRAM_API = 'https://api.telegram.org/bot' + BOT_TOKEN;
+const API_BASE = process.env.API_BASE || 'https://homely-worthy-autotote--sadewrashmika06.replit.app/api/react';
+const TZ = process.env.TZ_NAME || 'Asia/Colombo';
+const ADMIN_KEY = process.env.ADMIN_KEY || ''; // optional: protects auto-react endpoints
+const TG_TOKEN = process.env.TG_BOT_TOKEN || '';
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const MIN_GAP_MS = Number(process.env.MIN_GAP_MS || 1200); // spacing between upstream calls
 
-// Load index.html once
-const htmlFile = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-
-/* ===== WEB SERVER ===== */
-const server = http.createServer((req, res) => {
-  if (req.url.startsWith('/api/react')) {
-    const targetUrl = REACT_API + req.url;
-    https.get(targetUrl, (proxyRes) => {
-      let body = '';
-      proxyRes.on('data', (chunk) => { body += chunk; });
-      proxyRes.on('end', () => {
-        res.writeHead(proxyRes.statusCode || 200, {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*'
-        });
-        res.end(body);
-      });
-    }).on('error', (err) => {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'Failed', error: err.message }));
-    });
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(htmlFile);
-});
-
-server.listen(PORT, () => {
-  console.log('LASINDU MD REACT running on port ' + PORT);
-});
-
-/* ===== TELEGRAM BOT ===== */
-function tgRequest(method, data) {
-  return new Promise((resolve, reject) => {
-    const payload = JSON.stringify(data);
-    const opts = {
-      hostname: 'api.telegram.org',
-      path: '/bot' + BOT_TOKEN + '/' + method,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
-    };
-    const req = https.request(opts, (res) => {
-      let body = '';
-      res.on('data', (c) => { body += c; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(body)); } catch(e) { resolve({}); }
-      });
-    });
-    req.on('error', reject);
-    req.write(payload);
-    req.end();
-  });
+// ---------- Persistent state ----------
+let db = { jobs: [], history: [], stats: {} };
+try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { /* first run */ }
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fs.writeFile(DATA_FILE, JSON.stringify(db), () => {});
+  }, 300);
 }
 
-function sendMsg(chatId, text, opts) {
-  return tgRequest('sendMessage', { chat_id: chatId, text: text, parse_mode: 'HTML', ...opts });
+// Calendar day in the configured time zone, e.g. "2026-11-29"
+function today() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+function bumpStats(ok) {
+  const d = today();
+  db.stats[d] = db.stats[d] || { ok: 0, fail: 0 };
+  db.stats[d][ok ? 'ok' : 'fail']++;
+  // keep last 30 days only
+  const keys = Object.keys(db.stats).sort();
+  while (keys.length > 30) delete db.stats[keys.shift()];
+}
+function addHistory(entry) {
+  db.history.unshift({ ...entry, at: Date.now() });
+  if (db.history.length > 300) db.history.length = 300;
+  save();
 }
 
-function editMsg(chatId, msgId, text) {
-  return tgRequest('editMessageText', { chat_id: chatId, message_id: msgId, text: text, parse_mode: 'HTML' });
+// ---------- Link helpers ----------
+// Accepts https://whatsapp.com/channel/<CODE>/<POSTID> (also www./chat. variants)
+function parseLink(link) {
+  const m = String(link || '').trim().match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)(?:\/(\d+))?/i);
+  if (!m) return null;
+  return { code: m[1], postId: m[2] ? Number(m[2]) : null };
+}
+const buildLink = (code, id) => `https://whatsapp.com/channel/${code}/${id}`;
+
+// Split a string into individual emojis (keeps ZWJ sequences, flags, keycaps together)
+const seg = new Intl.Segmenter('en', { granularity: 'grapheme' });
+function splitEmojis(str) {
+  return [...seg.segment(String(str || ''))].map(s => s.segment).filter(s => /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(s));
 }
 
-// Fire reactions via own proxy (same path the website uses)
-let reactCounter = 0;
-function fireReact(link, emoji) {
-  reactCounter++;
-  const reqPath = '/api/react?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + Date.now() + '_' + reactCounter;
-  return new Promise((resolve) => {
-    http.get('http://127.0.0.1:' + PORT + reqPath, (res) => {
-      let body = '';
-      res.on('data', (c) => { body += c; });
-      res.on('end', () => resolve(body));
-    }).on('error', () => resolve('error'));
-  });
+// ---------- Upstream call queue (avoids hammering the API) ----------
+let queue = Promise.resolve();
+let lastCall = 0;
+function callUpstream(link, emoji) {
+  const run = async () => {
+    const wait = Math.max(0, lastCall + MIN_GAP_MS - Date.now());
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    lastCall = Date.now();
+    const url = `${API_BASE}?link=${encodeURIComponent(link)}&emoji=${encodeURIComponent(emoji)}`;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 30000);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      const text = await res.text();
+      let body; try { body = JSON.parse(text); } catch { body = text.slice(0, 300); }
+      const failed = !res.ok || (body && typeof body === 'object' &&
+        (body.success === false || body.status === false || body.status === 'error' || body.error));
+      return { ok: !failed, status: res.status, body };
+    } catch (e) {
+      return { ok: false, status: 0, body: e.name === 'AbortError' ? 'Timeout' : e.message };
+    } finally { clearTimeout(t); }
+  };
+  const p = queue.then(run, run);
+  queue = p.catch(() => {});
+  return p;
 }
 
-// Active react jobs (chatId -> abort flag)
-const activeJobs = {};
-
-async function handleReact(chatId, args) {
-  // Parse: /react <link> <emoji> <count>
-  if (args.length < 3) {
-    return sendMsg(chatId,
-      '⚡ <b>Usage:</b>\n\n' +
-      '<code>/react [link] [emoji] [count]</code>\n\n' +
-      '📌 <b>Example:</b>\n' +
-      '<code>/react https://whatsapp.com/channel/xxx/123 ❤️ 500</code>\n\n' +
-      'You can use multiple emojis separated by spaces:\n' +
-      '<code>/react https://whatsapp.com/channel/xxx/123 ❤️ 🔥 👍 1000</code>'
-    );
-  }
-
-  const link = args[0];
-  const count = parseInt(args[args.length - 1]);
-  if (!link.includes('whatsapp.com/channel/')) {
-    return sendMsg(chatId, '❌ Invalid WhatsApp channel link.');
-  }
-  if (isNaN(count) || count < 1) {
-    return sendMsg(chatId, '❌ Invalid count. Use a number like 100, 500, 2500.');
-  }
-  if (count > 10000) {
-    return sendMsg(chatId, '❌ Maximum 10,000 reactions per command.');
-  }
-
-  // Emojis = everything between link and count
-  const emojis = args.slice(1, args.length - 1);
-  if (emojis.length === 0) {
-    return sendMsg(chatId, '❌ Provide at least one emoji.');
-  }
-
-  // Send initial status
-  const statusMsg = await sendMsg(chatId,
-    '🔥 <b>FIRE MODE</b>\n\n' +
-    '📌 Link: <code>' + link + '</code>\n' +
-    '😀 Emojis: ' + emojis.join(' ') + '\n' +
-    '🔢 Count: ' + count + '\n\n' +
-    '⏳ Starting...'
-  );
-  const msgId = statusMsg.result && statusMsg.result.message_id;
-
-  // Set job as active
-  activeJobs[chatId] = true;
-
-  const batchSize = 100;
-  let sent = 0;
-  const startTime = Date.now();
-
-  for (let i = 0; i < count; i += batchSize) {
-    if (!activeJobs[chatId]) {
-      if (msgId) editMsg(chatId, msgId,
-        '🛑 <b>Stopped!</b>\n\n' +
-        '✅ ' + sent + '/' + count + ' reactions fired\n' +
-        '⏱ ' + ((Date.now() - startTime) / 1000).toFixed(1) + 's'
-      );
-      return;
-    }
-
-    const end = Math.min(i + batchSize, count);
-    // Fire batch and wait for all to complete
-    const promises = [];
-    for (let j = i; j < end; j++) {
-      const emoji = emojis[j % emojis.length];
-      promises.push(fireReact(link, emoji));
-    }
-    await Promise.all(promises);
-    sent = end;
-
-    // Update status every 500 or at the end
-    if (msgId && (sent % 500 === 0 || sent >= count)) {
-      const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-      const rate = Math.round(sent / (elapsed / 60));
-      editMsg(chatId, msgId,
-        '🔥 <b>FIRE MODE</b>\n\n' +
-        '📌 ' + emojis.join(' ') + ' → ' + count + '\n\n' +
-        '✅ <b>' + sent + ' / ' + count + '</b> fired\n' +
-        '⏱ ' + elapsed + 's | 🚀 ' + rate + '/min'
-      );
-    }
-  }
-
-  delete activeJobs[chatId];
-  const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
-
-  if (msgId) editMsg(chatId, msgId,
-    '🏁 <b>DONE!</b>\n\n' +
-    '✅ ' + sent + ' reactions blasted!\n' +
-    '😀 ' + emojis.join(' ') + '\n' +
-    '⏱ ' + totalTime + 's\n' +
-    '🚀 ' + Math.round(sent / (totalTime / 60)) + ' reacts/min'
-  );
+async function reactOnce(link, emoji, source) {
+  const r = await callUpstream(link, emoji);
+  bumpStats(r.ok);
+  addHistory({ link, emoji, ok: r.ok, source, msg: typeof r.body === 'string' ? r.body : (r.body.message || r.body.msg || '') });
+  return r;
 }
 
-/* ===== AUTO REACT ===== */
-const autoJobs = {}; // chatId -> { active, channelId, emojis, count, postNum, interval }
-
-function checkPostExists(postLink, emoji) {
-  const reqPath = '/api/react?link=' + encodeURIComponent(postLink) + '&emoji=' + encodeURIComponent(emoji) + '&_check=' + Date.now();
-  return new Promise((resolve) => {
-    http.get('http://127.0.0.1:' + PORT + reqPath, (res) => {
-      let body = '';
-      res.on('data', (c) => { body += c; });
-      res.on('end', () => {
-        try { const data = JSON.parse(body); resolve(data.status === 'Success'); }
-        catch(e) { resolve(false); }
-      });
-    }).on('error', () => resolve(false));
-  });
+// ---------- Auto-react jobs ----------
+// type "new":  watches the channel and reacts to every new post (post id + 1, + 2 ...)
+// type "post": keeps reacting to one fixed post, spreading perDay reactions across each day
+function pickEmojis(job) {
+  if (job.mode === 'random') return [job.emojis[Math.floor(Math.random() * job.emojis.length)]];
+  if (job.mode === 'rotate') { const e = job.emojis[job.rot % job.emojis.length]; job.rot++; return [e]; }
+  return job.emojis.slice(); // "all": every selected emoji
 }
-
-async function autoReactLoop(chatId) {
-  const job = autoJobs[chatId];
-  if (!job || !job.active) return;
-
-  const baseLink = 'https://whatsapp.com/channel/' + job.channelId + '/';
-  const testEmoji = job.emojis[0];
-
-  // Status message
-  const statusMsg = await sendMsg(chatId,
-    '🔄 <b>AUTO REACT ACTIVE</b>\n\n' +
-    '📌 Channel: <code>' + job.channelId + '</code>\n' +
-    '😀 Emojis: ' + job.emojis.join(' ') + '\n' +
-    '🔢 Per post: ' + job.count + '\n' +
-    '⏳ Waiting for post #' + job.postNum + '...\n\n' +
-    'Use /stopauto to stop'
-  );
-  const msgId = statusMsg.result && statusMsg.result.message_id;
-
-  while (job.active) {
-    const postLink = baseLink + job.postNum;
-    const exists = await checkPostExists(postLink, testEmoji);
-
-    if (exists) {
-      // Post found! Blast reactions
-      if (msgId) editMsg(chatId, msgId,
-        '🔥 <b>POST #' + job.postNum + ' FOUND!</b>\n\n' +
-        '⚡ Blasting ' + job.count + ' reactions...'
-      );
-
-      // Fire reactions
-      const batchSize = 50;
-      let sent = 0;
-      for (let i = 0; i < job.count && job.active; i += batchSize) {
-        const end = Math.min(i + batchSize, job.count);
-        const promises = [];
-        for (let j = i; j < end; j++) {
-          const emoji = job.emojis[j % job.emojis.length];
-          promises.push(fireReact(postLink, emoji));
-        }
-        await Promise.all(promises);
-        sent = end;
-      }
-
-      sendMsg(chatId,
-        '✅ <b>Post #' + job.postNum + '</b> — ' + sent + ' reactions blasted! ' + job.emojis.join(' ')
-      );
-
-      // Move to next post
-      job.postNum++;
-
-      // Update status for next post
-      if (msgId) editMsg(chatId, msgId,
-        '🔄 <b>AUTO REACT ACTIVE</b>\n\n' +
-        '📌 Channel: <code>' + job.channelId + '</code>\n' +
-        '😀 Emojis: ' + job.emojis.join(' ') + '\n' +
-        '🔢 Per post: ' + job.count + '\n' +
-        '⏳ Waiting for post #' + job.postNum + '...\n' +
-        '🕐 Checking every ' + job.interval + 's\n\n' +
-        'Use /stopauto to stop'
-      );
-    }
-
-    // Wait before next check
-    await new Promise(r => setTimeout(r, job.interval * 1000));
-  }
-
-  if (msgId) editMsg(chatId, msgId,
-    '🛑 <b>AUTO REACT STOPPED</b>\n\n' +
-    '📌 Last checked post: #' + job.postNum
-  );
+function jobDayCount(job) {
+  const d = today();
+  if (job.day !== d) { job.day = d; job.todayCount = 0; }
+  return job.todayCount;
 }
-
-async function handleAutoReact(chatId, args) {
-  // /auto <channel_link> <start_post> <emojis...> <count> [interval]
-  if (args.length < 4) {
-    return sendMsg(chatId,
-      '🔄 <b>Auto React Usage:</b>\n\n' +
-      '<code>/auto [channel_link] [start_post#] [emojis] [count]</code>\n\n' +
-      '📌 <b>Example:</b>\n' +
-      '<code>/auto https://whatsapp.com/channel/xxx 105 ❤️ 🔥 👍 2500</code>\n\n' +
-      'This will watch from post 105 onwards.\n' +
-      'When a new post appears, it blasts reactions automatically!\n\n' +
-      'Optional: add check interval in seconds at the end:\n' +
-      '<code>/auto https://whatsapp.com/channel/xxx 105 ❤️ 2500 10</code>\n' +
-      '(checks every 10 seconds, default is 5)'
-    );
-  }
-
-  const link = args[0];
-  if (!link.includes('whatsapp.com/channel/')) {
-    return sendMsg(chatId, '❌ Invalid WhatsApp channel link.');
-  }
-
-  // Extract channel ID from link
-  const match = link.match(/channel\/([^/]+)/);
-  if (!match) return sendMsg(chatId, '❌ Cannot extract channel ID.');
-  const channelId = match[1];
-
-  const startPost = parseInt(args[1]);
-  if (isNaN(startPost)) return sendMsg(chatId, '❌ Invalid start post number.');
-
-  const count = parseInt(args[args.length - 1]);
-  const countOrInterval = parseInt(args[args.length - 2]);
-
-  let emojis, interval = 5;
-  if (!isNaN(count) && !isNaN(countOrInterval) && countOrInterval > 100) {
-    // Last is interval, second-last is count
-    emojis = args.slice(2, args.length - 2);
-    interval = count;
-    // swap
-    const realCount = countOrInterval;
-    autoJobs[chatId] = { active: true, channelId, emojis, count: realCount, postNum: startPost, interval };
-  } else {
-    emojis = args.slice(2, args.length - 1);
-    autoJobs[chatId] = { active: true, channelId, emojis, count, postNum: startPost, interval };
-  }
-
-  if (emojis.length === 0) return sendMsg(chatId, '❌ Provide at least one emoji.');
-  if (isNaN(autoJobs[chatId].count)) return sendMsg(chatId, '❌ Invalid count.');
-
-  autoReactLoop(chatId);
+function jobExpired(job) {
+  return job.days > 0 && Date.now() >= job.createdAt + job.days * 86400000;
 }
+const running = new Set();
 
-async function handleMessage(msg) {
-  const chatId = msg.chat.id;
-  const text = (msg.text || '').trim();
-
-  if (text === '/start') {
-    return sendMsg(chatId,
-      '⚡ <b>LASINDU MD REACT BOT</b>\n\n' +
-      'WhatsApp Channel Reaction Tool 🔥\n\n' +
-      '<b>Commands:</b>\n' +
-      '/react - Send reactions to a post\n' +
-      '/auto - Auto react to new posts\n' +
-      '/stop - Stop react job\n' +
-      '/stopauto - Stop auto react\n\n' +
-      '📌 <b>React:</b>\n' +
-      '<code>/react [link] [emojis] [count]</code>\n\n' +
-      '📌 <b>Auto React:</b>\n' +
-      '<code>/auto [channel_link] [start_post#] [emojis] [count]</code>\n\n' +
-      '🌐 Website: lasindu-md-react-production.up.railway.app'
-    );
-  }
-
-  if (text === '/stop') {
-    if (activeJobs[chatId]) {
-      activeJobs[chatId] = false;
-      return sendMsg(chatId, '🛑 Stopping react...');
-    }
-    return sendMsg(chatId, '❌ No active react job.');
-  }
-
-  if (text === '/stopauto') {
-    if (autoJobs[chatId] && autoJobs[chatId].active) {
-      autoJobs[chatId].active = false;
-      return sendMsg(chatId, '🛑 Stopping auto react...');
-    }
-    return sendMsg(chatId, '❌ No active auto react job.');
-  }
-
-  if (text.startsWith('/react')) {
-    const args = text.split(/\s+/).slice(1);
-    return handleReact(chatId, args);
-  }
-
-  if (text.startsWith('/auto')) {
-    const args = text.split(/\s+/).slice(1);
-    return handleAutoReact(chatId, args);
-  }
-}
-
-// Long polling
-let offset = 0;
-async function poll() {
+async function tickJob(job) {
+  if (running.has(job.id) || job.status !== 'active') return;
+  if (jobExpired(job)) { job.status = 'finished'; save(); notifyJob(job, 'finished (days completed)'); return; }
+  if (job.perDay > 0 && jobDayCount(job) >= job.perDay) return; // daily limit reached, wait for tomorrow
+  running.add(job.id);
   try {
-    const data = await tgRequest('getUpdates', { offset: offset, timeout: 30 });
-    if (data.ok && data.result) {
-      for (const update of data.result) {
-        offset = update.update_id + 1;
-        if (update.message) {
-          handleMessage(update.message).catch(() => {});
+    jobDayCount(job);
+    if (job.type === 'post') {
+      // spread perDay reactions evenly through the day
+      const gap = job.perDay > 0 ? Math.floor(86400000 / job.perDay) : job.interval * 1000;
+      if (Date.now() - (job.lastRunAt || 0) < gap) return;
+      job.lastRunAt = Date.now();
+      for (const e of pickEmojis(job)) {
+        if (job.perDay > 0 && job.todayCount >= job.perDay) break;
+        const r = await reactOnce(buildLink(job.code, job.postId), e, 'auto');
+        if (r.ok) { job.todayCount++; job.total++; } else job.fails++;
+      }
+    } else {
+      if (Date.now() - (job.lastRunAt || 0) < job.interval * 1000) return;
+      job.lastRunAt = Date.now();
+      const nextId = job.postId + 1;
+      const emojis = pickEmojis(job);
+      const first = await reactOnce(buildLink(job.code, nextId), emojis[0], 'auto');
+      if (first.ok) {
+        job.postId = nextId; job.todayCount++; job.total++; job.posts++;
+        for (const e of emojis.slice(1)) {
+          if (job.perDay > 0 && job.todayCount >= job.perDay) break;
+          const r = await reactOnce(buildLink(job.code, nextId), e, 'auto');
+          if (r.ok) { job.todayCount++; job.total++; }
         }
+        notifyJob(job, `reacted to new post #${nextId}`);
       }
     }
-  } catch(e) {}
-  setTimeout(poll, 500);
+    save();
+  } finally { running.delete(job.id); }
+}
+setInterval(() => db.jobs.forEach(j => tickJob(j).catch(() => {})), 5000);
+
+function createJob(o) {
+  const p = parseLink(o.link);
+  if (!p) throw new Error('Invalid channel link');
+  const emojis = Array.isArray(o.emojis) ? o.emojis.filter(Boolean) : splitEmojis(o.emojis);
+  if (!emojis.length) throw new Error('Select at least one emoji');
+  const type = o.type === 'post' ? 'post' : 'new';
+  if (!p.postId && type === 'post') throw new Error('Post link must end with the post id, e.g. /554');
+  const job = {
+    id: Math.random().toString(36).slice(2, 10),
+    type, code: p.code, postId: p.postId || 0, emojis,
+    mode: ['all', 'rotate', 'random'].includes(o.mode) ? o.mode : 'all',
+    days: Math.max(0, Math.min(365, Number(o.days) || 0)),          // 0 = unlimited
+    perDay: Math.max(0, Math.min(100000, Number(o.perDay) || 0)),   // 0 = no daily limit
+    interval: Math.max(10, Math.min(3600, Number(o.interval) || 60)),
+    createdAt: Date.now(), status: 'active', day: today(), todayCount: 0,
+    total: 0, posts: 0, fails: 0, rot: 0, lastRunAt: 0, tgChat: o.tgChat || null,
+  };
+  db.jobs.unshift(job); save();
+  return job;
 }
 
-console.log('Telegram bot starting...');
-poll();
+// ---------- HTTP server ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+function send(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+  res.end(JSON.stringify(obj));
+}
+function readBody(req) {
+  return new Promise(r => { let b = ''; req.on('data', c => { b += c; if (b.length > 1e5) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(b || '{}')); } catch { r({}); } }); });
+}
+const authed = req => !ADMIN_KEY || req.headers['x-admin-key'] === ADMIN_KEY;
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  const p = u.pathname;
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }); return res.end(); }
+
+  try {
+    // Single reaction (one emoji) — the frontend calls this once per selected emoji
+    if (p === '/api/react') {
+      const q = req.method === 'POST' ? await readBody(req) : Object.fromEntries(u.searchParams);
+      const parsed = parseLink(q.link);
+      if (!parsed || !parsed.postId) return send(res, 400, { ok: false, error: 'Invalid post link. Example: https://whatsapp.com/channel/XXXX/554' });
+      const emoji = splitEmojis(q.emoji)[0];
+      if (!emoji) return send(res, 400, { ok: false, error: 'Missing emoji' });
+      const r = await reactOnce(buildLink(parsed.code, parsed.postId), emoji, 'manual');
+      return send(res, r.ok ? 200 : 502, { ok: r.ok, emoji, upstream: r.body });
+    }
+    if (p === '/api/stats') {
+      const d = today();
+      return send(res, 200, { today: db.stats[d] || { ok: 0, fail: 0 }, days: db.stats, activeJobs: db.jobs.filter(j => j.status === 'active').length, date: d });
+    }
+    if (p === '/api/history') return send(res, 200, db.history.slice(0, 100));
+    if (p === '/api/history/clear' && req.method === 'POST') { db.history = []; save(); return send(res, 200, { ok: true }); }
+
+    if (p.startsWith('/api/auto')) {
+      if (!authed(req)) return send(res, 401, { ok: false, error: 'Admin key required' });
+      const id = p.split('/')[3];
+      if (req.method === 'GET') return send(res, 200, db.jobs.map(j => ({ ...j, todayCount: jobDayCount(j) })));
+      if (req.method === 'POST' && !id) {
+        try { return send(res, 200, { ok: true, job: createJob(await readBody(req)) }); }
+        catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+      }
+      const job = db.jobs.find(j => j.id === id);
+      if (!job) return send(res, 404, { ok: false, error: 'Job not found' });
+      if (req.method === 'DELETE') { db.jobs = db.jobs.filter(j => j.id !== id); save(); return send(res, 200, { ok: true }); }
+      if (req.method === 'POST' && p.endsWith('/toggle')) {
+        if (job.status === 'finished') return send(res, 400, { ok: false, error: 'Job already finished' });
+        job.status = job.status === 'active' ? 'paused' : 'active'; save();
+        return send(res, 200, { ok: true, job });
+      }
+      return send(res, 404, { ok: false });
+    }
+    if (p === '/health') return send(res, 200, { ok: true });
+
+    // Static files
+    let file = path.normalize(path.join(PUBLIC_DIR, p === '/' ? 'index.html' : p));
+    if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { ok: false });
+    fs.readFile(file, (err, data) => {
+      if (err) {
+        return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, d2) => { res.writeHead(200, { 'Content-Type': MIME['.html'] }); res.end(d2); });
+      }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p.endsWith('.js') ? 'public, max-age=3600' : 'no-cache' });
+      res.end(data);
+    });
+  } catch (e) {
+    send(res, 500, { ok: false, error: e.message });
+  }
+});
+server.listen(PORT, () => console.log(`LASINDU MD REACT running on :${PORT}`));
+
+// ---------- Optional Telegram bot (set TG_BOT_TOKEN) ----------
+async function tg(method, body) {
+  if (!TG_TOKEN) return null;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch { return null; }
+}
+function notifyJob(job, text) {
+  if (job.tgChat) tg('sendMessage', { chat_id: job.tgChat, text: `🤖 Auto job ${job.id}: ${text}` });
+}
+const TG_HELP = `⚡ LASINDU MD REACT
+
+/react <post link> <emojis>
+  e.g. /react https://whatsapp.com/channel/XXX/554 😂🔥❤️
+
+/auto <channel link with last post id> <emojis> [days] [perDay]
+  reacts to every new post. days 0 = unlimited
+
+/daily <post link> <emojis> <perDay> [days]
+  reacts to one post perDay times each day
+
+/jobs  – list your jobs
+/stop <jobId>  – delete a job
+/stats – today's numbers`;
+
+async function handleTg(msg) {
+  const chat = msg.chat.id;
+  const text = (msg.text || '').trim();
+  const [cmd, ...args] = text.split(/\s+/);
+  const reply = t => tg('sendMessage', { chat_id: chat, text: t, disable_web_page_preview: true });
+  const c = cmd.split('@')[0].toLowerCase();
+  try {
+    if (c === '/start' || c === '/help') return reply(TG_HELP);
+    if (c === '/react') {
+      const link = args[0]; const emojis = splitEmojis(args.slice(1).join(''));
+      const p = parseLink(link);
+      if (!p || !p.postId || !emojis.length) return reply('Usage: /react <post link> <emojis>');
+      reply(`⏳ Sending ${emojis.length} reaction(s)...`);
+      let ok = 0;
+      for (const e of emojis) if ((await reactOnce(buildLink(p.code, p.postId), e, 'telegram')).ok) ok++;
+      return reply(`✅ Done: ${ok}/${emojis.length} succeeded`);
+    }
+    if (c === '/auto') {
+      const nums = args.filter(a => /^\d+$/.test(a));
+      const job = createJob({ type: 'new', link: args[0], emojis: args.slice(1).filter(a => !/^\d+$/.test(a)).join(''), days: nums[0] || 0, perDay: nums[1] || 0, tgChat: chat });
+      return reply(`✅ Auto react started (id ${job.id}) from post #${job.postId}\nDays: ${job.days || '∞'} | Per day: ${job.perDay || '∞'}`);
+    }
+    if (c === '/daily') {
+      const nums = args.filter(a => /^\d+$/.test(a));
+      const job = createJob({ type: 'post', link: args[0], emojis: args.slice(1).filter(a => !/^\d+$/.test(a)).join(''), perDay: nums[0] || 10, days: nums[1] || 0, mode: 'rotate', tgChat: chat });
+      return reply(`✅ Daily react started (id ${job.id}) on post #${job.postId}\n${job.perDay}/day for ${job.days || '∞'} days`);
+    }
+    if (c === '/jobs') {
+      const mine = db.jobs.filter(j => j.tgChat === chat);
+      return reply(mine.length ? mine.map(j => `${j.id} • ${j.type} • ${j.status} • today ${jobDayCount(j)}/${j.perDay || '∞'} • total ${j.total} • ${j.emojis.join('')}`).join('\n') : 'No jobs.');
+    }
+    if (c === '/stop' || c === '/stopauto') {
+      const before = db.jobs.length;
+      db.jobs = db.jobs.filter(j => !(j.tgChat === chat && (j.id === args[0] || !args[0])));
+      save(); return reply(`🛑 Stopped ${before - db.jobs.length} job(s)`);
+    }
+    if (c === '/stats') { const s = db.stats[today()] || { ok: 0, fail: 0 }; return reply(`📊 Today: ✅ ${s.ok}  ❌ ${s.fail}`); }
+  } catch (e) { return reply('❌ ' + e.message); }
+}
+(async function poll() {
+  if (!TG_TOKEN) return;
+  let offset = 0;
+  console.log('Telegram bot polling...');
+  for (;;) {
+    const r = await tg('getUpdates', { offset, timeout: 50 });
+    if (r && r.ok) for (const up of r.result) { offset = up.update_id + 1; if (up.message) handleTg(up.message).catch(() => {}); }
+    else await new Promise(s => setTimeout(s, 3000));
+  }
+})();
