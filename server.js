@@ -71,14 +71,28 @@ function editMsg(chatId, msgId, text) {
 }
 
 // Fire reactions using the React API
+let reactCounter = 0;
 function fireReact(link, emoji) {
-  const url = REACT_API + '/api/react?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + Date.now();
+  reactCounter++;
+  const url = REACT_API + '/api/react?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + Date.now() + '_' + reactCounter;
   return new Promise((resolve) => {
-    https.get(url, (res) => {
+    const opts = {
+      hostname: url.split('/')[2],
+      path: url.replace(/^https?:\/\/[^/]+/, ''),
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': '*/*',
+        'Referer': 'https://whatsapp.com/'
+      }
+    };
+    const req = https.request(opts, (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
       res.on('end', () => resolve(body));
-    }).on('error', () => resolve('error'));
+    });
+    req.on('error', () => resolve('error'));
+    req.end();
   });
 }
 
@@ -144,15 +158,14 @@ async function handleReact(chatId, args) {
     }
 
     const end = Math.min(i + batchSize, count);
-    // Fire batch — don't wait for responses (fire & forget)
+    // Fire batch and wait for all to complete
+    const promises = [];
     for (let j = i; j < end; j++) {
       const emoji = emojis[j % emojis.length];
-      fireReact(link, emoji);
+      promises.push(fireReact(link, emoji));
     }
+    await Promise.all(promises);
     sent = end;
-
-    // Let Node.js flush the HTTP requests
-    await new Promise(r => setTimeout(r, 100));
 
     // Update status every 500 or at the end
     if (msgId && (sent % 500 === 0 || sent >= count)) {
