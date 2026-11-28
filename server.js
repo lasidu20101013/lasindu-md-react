@@ -144,15 +144,15 @@ async function handleReact(chatId, args) {
     }
 
     const end = Math.min(i + batchSize, count);
-    // Fire batch — don't wait for responses
-    const promises = [];
+    // Fire batch — don't wait for responses (fire & forget)
     for (let j = i; j < end; j++) {
       const emoji = emojis[j % emojis.length];
-      promises.push(fireReact(link, emoji));
+      fireReact(link, emoji);
     }
-    // Wait for batch to complete so we don't overwhelm
-    await Promise.all(promises);
     sent = end;
+
+    // Let Node.js flush the HTTP requests
+    await new Promise(r => setTimeout(r, 100));
 
     // Update status every 500 or at the end
     if (msgId && (sent % 500 === 0 || sent >= count)) {
