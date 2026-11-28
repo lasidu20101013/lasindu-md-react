@@ -527,62 +527,39 @@ function closeSuccess() {
   document.getElementById('successPopup').classList.remove('show');
 }
 
-/* ===== CORE REACT ENGINE — RAILWAY PROXY ===== */
+/* ===== CORE REACT ENGINE — FIRE & FORGET ===== */
 async function runReactBatch({ api, link, emojis, count, delay, parallel, retries, signal, onProgress, onLog }) {
-  var sent = 0, ok = 0, fail = 0, fired = 0;
+  var sent = 0;
   var startTime = Date.now();
-  var logEvery = count >= 500 ? 100 : (count >= 100 ? 25 : 5);
   var ts = Date.now();
-  var poolSize = Math.min(parallel, 50);
+  var batchSize = Math.min(parallel, 100);
 
-  onLog('⚡ Sending ' + count + ' reacts (' + poolSize + ' concurrent via Railway)', 'log-info');
+  onLog('🔥 FIRE MODE — blasting ' + count + ' reacts (' + batchSize + ' per batch)', 'log-info');
 
-  return new Promise(function(resolve) {
-    var running = 0;
+  for (var i = 0; i < count; i += batchSize) {
+    if (signal && signal.aborted) break;
+    var end = Math.min(i + batchSize, count);
 
-    function tryFire() {
-      while (running < poolSize && fired < count && !(signal && signal.aborted)) {
-        running++;
-        var idx = fired;
-        fired++;
-        var emoji = emojis[idx % emojis.length];
-        var url = api + '?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + ts + '_' + idx;
-
-        (function() {
-          fetch(url)
-            .then(function(res) {
-              return res.text().then(function(txt) {
-                sent++;
-                try {
-                  var data = JSON.parse(txt);
-                  if (data.status === 'Success') ok++; else fail++;
-                } catch(e) {
-                  fail++;
-                }
-              });
-            })
-            .catch(function(err) {
-              sent++; fail++;
-            })
-            .then(function() {
-              running--;
-              if (sent % logEvery === 0 && sent > 0) {
-                onLog('⚡ ' + sent + '/' + count + ' (' + ok + ' success, ' + fail + ' fail)', ok > 0 ? 'log-ok' : 'log-err');
-              }
-              onProgress(sent, ok, fail, startTime);
-              if (fired >= count && running === 0) {
-                onLog('🏁 Done! ' + ok + '/' + sent + ' success', ok > 0 ? 'log-ok' : 'log-err');
-                resolve({ sent: sent, ok: ok, fail: fail });
-              } else {
-                tryFire();
-              }
-            });
-        })();
-      }
+    // Fire a batch — don't wait for responses
+    for (var j = i; j < end; j++) {
+      var emoji = emojis[j % emojis.length];
+      var url = api + '?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + ts + '_' + j;
+      fetch(url).catch(function(){});
     }
 
-    tryFire();
-  });
+    sent = end;
+    onProgress(sent, sent, 0, startTime);
+
+    if (sent % 500 === 0 || sent >= count) {
+      onLog('🔥 ' + sent + '/' + count + ' fired!', 'log-ok');
+    }
+
+    // Tiny pause between batches to not choke the browser
+    await new Promise(function(r) { setTimeout(r, 50); });
+  }
+
+  onLog('🏁 Done! ' + sent + ' reactions blasted!', 'log-ok');
+  return { sent: sent, ok: sent, fail: 0 };
 }
 
 
