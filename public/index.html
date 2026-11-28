@@ -171,14 +171,28 @@ footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spa
   <!-- ===== AUTO REACT ===== -->
   <section class="page" id="p-auto">
     <div class="card">
+      <h2>📱 WhatsApp link <span class="tag" id="waTag" style="margin-left:auto">checking</span></h2>
+      <p class="hint" id="waInfo">Needed for "Every new post" — the server watches your channel and reacts the moment a post appears.</p>
+      <div id="waPairBox">
+        <label>WhatsApp number (with country code)</label>
+        <input id="waNum" inputmode="numeric" placeholder="94712345678">
+        <br><br><button class="btn" id="waPairBtn">🔑 Get pair code</button>
+        <div id="waCode" style="display:none;text-align:center;margin-top:14px">
+          <div class="hint">WhatsApp → Linked devices → Link a device → Link with phone number instead</div>
+          <div id="waCodeTxt" style="font-size:30px;letter-spacing:6px;color:var(--acc);text-shadow:0 0 12px var(--acc);margin:10px 0;cursor:pointer" title="Tap to copy"></div>
+        </div>
+      </div>
+      <div id="waConnBox" style="display:none"><br><button class="btn sm red" id="waLogout">⏏ Unlink WhatsApp</button></div>
+    </div>
+    <div class="card">
       <h2>🤖 New auto react</h2>
       <div class="chips" id="autoType">
         <button data-v="new" class="on">🆕 Every new post</button>
         <button data-v="post">📌 One post daily</button>
       </div>
-      <p class="hint" id="typeHint">Paste the link of the channel's latest post. Every new post after it gets reacted automatically.</p>
+      <p class="hint" id="typeHint">Paste your channel link (or any post link). Every NEW post gets reacted automatically. The linked WhatsApp number must be able to see the channel.</p>
       <label>Channel / post link</label>
-      <input id="aLink" placeholder="https://whatsapp.com/channel/0029Vb.../554">
+      <input id="aLink" placeholder="https://whatsapp.com/channel/0029Vb...">
       <label>Emojis</label>
       <div id="picker2"></div>
       <label>React with</label>
@@ -371,7 +385,7 @@ const pushRecent = arr => { let r = store.get('recent', []); r = [...arr, ...r.f
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
-  ({ auto: loadJobs, stats: loadStats, hist: loadHist })[b.dataset.p]?.();
+  ({ auto: () => { loadJobs(); loadWa(); }, stats: loadStats, hist: loadHist })[b.dataset.p]?.();
   window.scrollTo(0, 0);
 });
 function chipGroup(sel, cb) {
@@ -420,7 +434,7 @@ $('#sendBtn').onclick = async () => {
 // ---------- Auto react ----------
 const autoType = chipGroup('#autoType', v => {
   $('#typeHint').textContent = v === 'new'
-    ? "Paste the link of the channel's latest post. Every new post after it gets reacted automatically."
+    ? "Paste your channel link (or any post link). Every NEW post gets reacted automatically. The linked WhatsApp number must be able to see the channel."
     : 'Paste one post link. It gets the chosen number of reactions every day, spread through the day.';
   $('#intWrap').style.display = v === 'new' ? '' : 'none';
 });
@@ -451,7 +465,7 @@ async function loadJobs() {
     return `<div class="job ${j.status}">
       <div class="h"><span class="tag ${j.status}">${j.status}</span><b>${j.type === 'new' ? '🆕 New posts' : '📌 Post #' + j.postId}</b><span style="margin-left:auto;color:var(--mut)">${fmtLeft(j)}</span></div>
       <div class="em">${j.emojis.join(' ')}</div>
-      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: #${j.postId}</span>` : ''}<span>Mode: ${j.mode}</span><span>Days: ${j.days || '∞'}</span></div>
+      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: #${j.postId}</span>` : ''}<span>Mode: ${j.mode}</span>${j.lastError ? `<span style="color:var(--red)">⚠ ${esc(j.lastError)}</span>` : ''}<span>Days: ${j.days || '∞'}</span></div>
       ${j.perDay ? `<div class="prog"><div style="width:${pct}%"></div></div>` : ''}
       <div class="a">${j.status !== 'finished' ? `<button class="btn sm ghost" onclick="jobAct('${j.id}','toggle')">${j.status === 'active' ? '⏸ Pause' : '▶ Resume'}</button>` : ''}<button class="btn sm red" onclick="jobAct('${j.id}','del')">🗑 Delete</button></div>
     </div>`;
@@ -462,6 +476,30 @@ async function jobAct(id, a) {
   await fetch('/api/auto/' + id + (a === 'toggle' ? '/toggle' : ''), { method: a === 'del' ? 'DELETE' : 'POST', headers: hdr() });
   loadJobs();
 }
+
+// ---------- WhatsApp link ----------
+async function loadWa() {
+  const s = await fetch('/api/wa/status').then(r => r.json()).catch(() => null); if (!s) return;
+  const tag = $('#waTag'), on = s.status === 'connected';
+  tag.textContent = on ? 'linked' : s.status; tag.className = 'tag ' + (on ? 'active' : s.status === 'pairing' ? 'paused' : '');
+  $('#waPairBox').style.display = on ? 'none' : ''; $('#waConnBox').style.display = on ? '' : 'none';
+  $('#waInfo').textContent = !s.available ? 'Baileys is not installed on the server (run npm install).' : on ? `✅ Linked as +${s.number}. New posts are detected live.` : 'Needed for "Every new post" — the server watches your channel and reacts the moment a post appears.';
+  if (s.status === 'pairing' && s.pairCode) { $('#waCode').style.display = ''; $('#waCodeTxt').textContent = s.pairCode; }
+  if (on) $('#waCode').style.display = 'none';
+  return s;
+}
+$('#waPairBtn').onclick = async () => {
+  store.set('adminKey', $('#adminKey').value);
+  $('#waPairBtn').disabled = true; $('#waPairBtn').textContent = '⏳ Generating...';
+  const r = await fetch('/api/wa/pair', { method: 'POST', headers: hdr(), body: JSON.stringify({ number: $('#waNum').value }) }).then(r => r.json()).catch(() => ({ ok: false, error: 'Network error' }));
+  $('#waPairBtn').disabled = false; $('#waPairBtn').textContent = '🔑 Get pair code';
+  if (!r.ok) return toast('❌ ' + r.error);
+  $('#waCode').style.display = ''; $('#waCodeTxt').textContent = r.code; log(`Pair code issued: ${r.code}`, 'in');
+  const t = setInterval(async () => { const s = await loadWa(); if (s?.status === 'connected') { clearInterval(t); toast('✅ WhatsApp linked'); } }, 3000);
+  setTimeout(() => clearInterval(t), 180000);
+};
+$('#waCodeTxt').onclick = () => { navigator.clipboard?.writeText($('#waCodeTxt').textContent.replace(/-/g, '')); toast('Code copied'); };
+$('#waLogout').onclick = async () => { if (!confirm('Unlink WhatsApp?')) return; await fetch('/api/wa/logout', { method: 'POST', headers: hdr() }); loadWa(); };
 
 // ---------- Stats & history ----------
 async function refreshToday() {
