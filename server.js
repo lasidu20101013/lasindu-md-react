@@ -70,29 +70,17 @@ function editMsg(chatId, msgId, text) {
   return tgRequest('editMessageText', { chat_id: chatId, message_id: msgId, text: text, parse_mode: 'HTML' });
 }
 
-// Fire reactions using the React API
+// Fire reactions via own proxy (same path the website uses)
 let reactCounter = 0;
 function fireReact(link, emoji) {
   reactCounter++;
-  const url = REACT_API + '/api/react?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + Date.now() + '_' + reactCounter;
+  const reqPath = '/api/react?link=' + encodeURIComponent(link) + '&emoji=' + encodeURIComponent(emoji) + '&_=' + Date.now() + '_' + reactCounter;
   return new Promise((resolve) => {
-    const opts = {
-      hostname: url.split('/')[2],
-      path: url.replace(/^https?:\/\/[^/]+/, ''),
-      method: 'GET',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Accept': '*/*',
-        'Referer': 'https://whatsapp.com/'
-      }
-    };
-    const req = https.request(opts, (res) => {
+    http.get('http://127.0.0.1:' + PORT + reqPath, (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
       res.on('end', () => resolve(body));
-    });
-    req.on('error', () => resolve('error'));
-    req.end();
+    }).on('error', () => resolve('error'));
   });
 }
 
