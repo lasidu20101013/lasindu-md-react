@@ -92,6 +92,8 @@ function splitEmojis(str) {
 }
 
 // ---------- Upstream call queue (avoids hammering the API) ----------
+const RETRY_MS = Number(process.env.RETRY_MS || 180000); // first retry after 3 min, then backoff
+const apiHealth = { down: false, since: null, checkedAt: 0 };
 let queue = Promise.resolve();
 let lastCall = 0;
 function callUpstream(link, emoji) {
@@ -106,9 +108,22 @@ function callUpstream(link, emoji) {
       const res = await fetch(url, { signal: ctrl.signal });
       const text = await res.text();
       let body; try { body = JSON.parse(text); } catch { body = text.slice(0, 300); }
-      const failed = !res.ok || (body && typeof body === 'object' &&
+      let failed = !res.ok || (body && typeof body === 'object' &&
         (body.success === false || body.status === false || body.status === 'error' || body.error));
-      return { ok: !failed, status: res.status, body };
+      // The API says "Success" even when every react server failed – check the details
+      let down = false;
+      const d = body && typeof body === 'object' && body.details;
+      if (d && typeof d === 'object') {
+        const vals = Object.values(d).map(v => String(v).toLowerCase());
+        if (vals.length && !vals.some(v => v === 'fulfilled' || v === 'success' || v === 'ok' || v === 'true')) {
+          failed = true; down = true;
+          body = { ...body, message: 'React API down (all servers rejected)' };
+        }
+      }
+      apiHealth.down = down; apiHealth.checkedAt = Date.now();
+      if (down && !apiHealth.since) apiHealth.since = Date.now();
+      if (!down && !failed) apiHealth.since = null;
+      return { ok: !failed, down, status: res.status, body };
     } catch (e) {
       return { ok: false, status: 0, body: e.name === 'AbortError' ? 'Timeout' : e.message };
     } finally { clearTimeout(t); }
@@ -167,11 +182,39 @@ async function onNewPost(job, ids) {
         if (r.ok) { job.todayCount++; job.total++; any = true; } else job.fails++;
       }
       if (any) { job.posts++; notifyJob(job, `reacted to new post #${id}`); }
-      console.log('[auto] job', job.id, 'reacted post', id);
+      else queueRetry(job, id); // API down – try this post again later
+      console.log('[auto] job', job.id, any ? 'reacted post' : 'failed post', id);
       save();
     }
   } finally { postLocks.delete(job.id); }
 }
+// ---- Retry posts that failed because the React API was down ----
+function queueRetry(job, id) {
+  job.retryPosts = (job.retryPosts || []).filter(r => r.id !== id);
+  job.retryPosts.push({ id, tries: 0, next: Date.now() + RETRY_MS });
+  if (job.retryPosts.length > 20) job.retryPosts.shift();
+}
+async function runRetries(job) {
+  const due = (job.retryPosts || []).filter(r => r.next <= Date.now());
+  if (!due.length || postLocks.has(job.id)) return;
+  postLocks.add(job.id);
+  try {
+    for (const r of due) {
+      let any = false;
+      for (const e of pickEmojis(job)) {
+        if (job.perDay > 0 && jobDayCount(job) >= job.perDay) break;
+        const res = await reactOnce(buildLink(job.code, r.id), e, 'auto', job.owner);
+        if (res.ok) { job.todayCount++; job.total++; any = true; } else { job.fails++; if (res.down) break; }
+      }
+      if (any) { job.posts++; job.retryPosts = job.retryPosts.filter(x => x !== r); console.log('[auto] retry ok', job.id, r.id); }
+      else if (++r.tries >= 8) job.retryPosts = job.retryPosts.filter(x => x !== r); // give up after ~6 hours
+      else r.next = Date.now() + Math.min(20 * RETRY_MS, RETRY_MS * 2 ** r.tries);
+      save();
+    }
+  } finally { postLocks.delete(job.id); }
+  onNewPost(job, []).catch(() => {});
+}
+
 // React to the latest N OLD posts once, when the job starts (optional "backfill")
 async function runBackfill(job) {
   job.backfillDone = true; save();
@@ -235,6 +278,7 @@ async function tickJob(job) {
           console.log('[auto] watching', job.code, job.jid);
         } catch (e) { job.lastError = e.message; job.retryAt = Date.now() + 30000; console.log('[auto] watch failed', e.message); save(); return; }
       }
+      if (job.retryPosts?.length) runRetries(job).catch(() => {});
       if (job.backfill && !job.backfillDone) { runBackfill(job).catch(e => console.log('[auto] backfill error', e.message)); return; }
       if (Date.now() - (job.lastRunAt || 0) < job.interval * 1000) return;
       job.lastRunAt = Date.now();
@@ -317,11 +361,11 @@ const server = http.createServer(async (req, res) => {
       if (!emoji) return send(res, 400, { ok: false, error: 'Missing emoji' });
       const r = await reactOnce(buildLink(parsed.code, parsed.postId), emoji, 'manual');
       channelName(parsed.code).catch(() => {});
-      return send(res, r.ok ? 200 : 502, { ok: r.ok, emoji, upstream: r.body });
+      return send(res, r.ok ? 200 : 502, { ok: r.ok, emoji, upstream: r.body, error: r.down ? 'React API down (all servers rejected)' : undefined });
     }
     if (p === '/api/stats') {
       const d = today();
-      return send(res, 200, { today: db.stats[d] || { ok: 0, fail: 0 }, days: db.stats, activeJobs: db.jobs.filter(j => j.status === 'active').length, date: d });
+      return send(res, 200, { api: apiHealth, today: db.stats[d] || { ok: 0, fail: 0 }, days: db.stats, activeJobs: db.jobs.filter(j => j.status === 'active').length, date: d });
     }
     if (p === '/api/history') {
       const who = whoIs(req);
