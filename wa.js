@@ -19,6 +19,7 @@ let sock = null;
 let starting = false;
 const listeners = new Set();       // fn(jid, serverId)
 const jidCache = new Map();        // invite code -> newsletter jid
+const nameCache = new Map();       // invite code -> channel name
 
 function onPost(fn) { listeners.add(fn); }
 function emit(jid, id) { listeners.forEach(fn => { try { fn(jid, id); } catch (e) { console.log('[wa] listener error', e.message); } }); }
@@ -133,6 +134,8 @@ async function resolveChannel(code) {
   const jid = meta?.id || meta?.jid;
   if (!jid) throw new Error('Channel not found');
   jidCache.set(code, jid);
+  const nm = meta?.name || meta?.thread_metadata?.name?.text || meta?.threadMetadata?.name?.text;
+  if (nm) nameCache.set(code, String(nm));
   return jid;
 }
 
@@ -151,24 +154,32 @@ function resubscribeAll() {
 }
 setInterval(() => { if (ready()) resubscribeAll(); }, 10 * 60 * 1000); // live subscriptions expire
 
-// Fallback: ask WhatsApp for the latest posts and return the highest post id
-async function latestPostId(code, jid) {
-  if (!ready() || typeof sock.newsletterFetchMessages !== 'function') return 0;
+// Fallback: ask WhatsApp for the latest posts and return their real post ids (sorted)
+async function recentPostIds(code, jid, count = 10) {
+  if (!ready() || typeof sock.newsletterFetchMessages !== 'function') return [];
   let res = null;
-  try { res = await withTimeout(sock.newsletterFetchMessages('invite', code, 5), 15000, 'fetch'); } catch {}
-  if (!res) { try { res = await withTimeout(sock.newsletterFetchMessages('jid', jid, 5), 15000, 'fetch'); } catch {} }
-  let max = 0;
+  try { res = await withTimeout(sock.newsletterFetchMessages('invite', code, count), 15000, 'fetch'); } catch {}
+  if (!res) { try { res = await withTimeout(sock.newsletterFetchMessages('jid', jid, count), 15000, 'fetch'); } catch {} }
+  const ids = new Set();
   const walk = o => {
     if (!o || typeof o !== 'object') return;
     if (Array.isArray(o)) return o.forEach(walk);
-    for (const k of ['server_id', 'serverId', 'newsletterServerId']) { const n = Number(o[k] ?? o.attrs?.[k]); if (n > max) max = n; }
+    for (const k of ['server_id', 'serverId', 'newsletterServerId']) { const n = Number(o[k] ?? o.attrs?.[k]); if (n > 0) ids.add(n); }
     for (const v of Object.values(o)) if (v && typeof v === 'object') walk(v);
   };
   walk(res);
-  return max;
+  return [...ids].sort((x, y) => x - y);
 }
 
 // Auto-start if a session already exists
 if (B && registered()) start().catch(e => { state.error = e.message; console.log('[wa] start error', e.message); });
 
-module.exports = { state, pair, logout, watch, onPost, latestPostId, ready, available: () => !!B };
+// Channel name from WhatsApp (null if unknown)
+async function channelName(code) {
+  if (nameCache.has(code)) return nameCache.get(code);
+  if (!ready()) return null;
+  try { await resolveChannel(code); } catch {}
+  return nameCache.get(code) || null;
+}
+
+module.exports = { channelName, state, pair, logout, watch, onPost, recentPostIds, ready, available: () => !!B };

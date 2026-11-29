@@ -215,6 +215,12 @@ footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spa
       <p class="hint" id="typeHint">Paste your channel link (or any post link). Every NEW post gets reacted automatically. The linked WhatsApp number must be able to see the channel.</p>
       <label>Channel / post link</label>
       <input id="aLink" placeholder="https://whatsapp.com/channel/0029Vb...">
+      <div id="bfWrap">
+        <label>Also react to old posts?</label>
+        <div class="chips" id="aBackfill">
+          <button data-v="0" class="on">No, new only</button><button data-v="5">Last 5</button><button data-v="10">Last 10</button><button data-v="20">Last 20</button><button data-v="50">Last 50</button>
+        </div>
+      </div>
       <label>Emojis</label>
       <div id="picker2"></div>
       <label>React with</label>
@@ -457,8 +463,10 @@ const autoType = chipGroup('#autoType', v => {
     ? "Paste your channel link (or any post link). Every NEW post gets reacted automatically. The linked WhatsApp number must be able to see the channel."
     : 'Paste one post link. It gets the chosen number of reactions every day, spread through the day.';
   $('#intWrap').style.display = v === 'new' ? '' : 'none';
+  $('#bfWrap').style.display = v === 'new' ? '' : 'none';
 });
 const aMode = chipGroup('#aMode');
+const aBackfill = chipGroup('#aBackfill');
 const aDays = chipGroup('#aDays', () => $('#aDaysCustom').value = '');
 // ---------- Access / login ----------
 let ME = null;
@@ -519,7 +527,7 @@ $('#startAuto').onclick = async () => {
   const body = {
     type: autoType(), link: $('#aLink').value.trim(), emojis: P2.get(), mode: aMode(),
     days: $('#aDaysCustom').value !== '' ? +$('#aDaysCustom').value : +aDays(),
-    perDay: +$('#aPerDay').value, interval: +$('#aInterval').value,
+    perDay: +$('#aPerDay').value, interval: +$('#aInterval').value, backfill: +aBackfill(),
   };
   if (!body.emojis.length) return toast('⚠️ Select emojis');
   pushRecent(body.emojis);
@@ -537,8 +545,9 @@ async function loadJobs() {
     const pct = j.perDay ? Math.min(100, j.todayCount / j.perDay * 100) : 0;
     return `<div class="job ${j.status}">
       <div class="h"><span class="tag ${j.status}">${j.status}</span>${ME?.admin && j.ownerName !== 'Owner' ? `<span class="tag">👤 ${esc(j.ownerName)}</span>` : ''}<b>${j.type === 'new' ? '🆕 New posts' : '📌 Post #' + j.postId}</b><span style="margin-left:auto;color:var(--mut)">${fmtLeft(j)}</span></div>
+      <div style="margin-top:8px;font-size:14px;color:var(--txt);word-break:break-word">📢 ${j.channel ? esc(j.channel) : `<span style="color:var(--mut)">${esc(j.code)}</span>`}</div>
       <div class="em">${j.emojis.join(' ')}</div>
-      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: ${j.postId ? '#' + j.postId : 'waiting'}</span><span>${j.watching ? '👁 watching' : '⏳ connecting'}</span>` : ''}<span>Mode: ${j.mode}</span>${j.lastError ? `<span style="color:var(--red)">⚠ ${esc(j.lastError)}</span>` : ''}<span>Days: ${j.days || '∞'}</span></div>
+      <div class="m"><span>Today: <b>${j.todayCount}</b>/${j.perDay || '∞'}</span><span>Total: <b>${j.total}</b></span>${j.type === 'new' ? `<span>Posts: ${j.posts}</span><span>Last post: ${j.postId ? '#' + j.postId : 'waiting'}</span><span>${j.watching ? '👁 watching' : '⏳ connecting'}</span>` : ''}<span>Mode: ${j.mode}</span>${j.backfill ? `<span>Old posts: ${j.backfillDone ? '✅' : '⏳'} ${j.backfill}</span>` : ''}${j.lastError ? `<span style="color:var(--red)">⚠ ${esc(j.lastError)}</span>` : ''}<span>Days: ${j.days || '∞'}</span></div>
       ${j.perDay ? `<div class="prog"><div style="width:${pct}%"></div></div>` : ''}
       <div class="a">${j.status !== 'finished' ? `<button class="btn sm ghost" onclick="jobAct('${j.id}','toggle')">${j.status === 'active' ? '⏸ Pause' : '▶ Resume'}</button>` : ''}<button class="btn sm red" onclick="jobAct('${j.id}','del')">🗑 Delete</button></div>
     </div>`;
@@ -588,7 +597,7 @@ async function loadStats() {
 }
 async function loadHist() {
   const h = await fetch('/api/history', { headers: hdr() }).then(r => r.json()).catch(() => []);
-  $('#hist').innerHTML = h.length ? h.map(x => `<div class="hist"><span class="em">${x.emoji}</span><span class="l">${esc(x.link.replace('https://whatsapp.com/channel/', ''))}<br><small>${x.source} • ${new Date(x.at).toLocaleString()}</small></span><span>${x.ok ? '✅' : '❌'}</span></div>`).join('') : '<p class="hint">Nothing yet.</p>';
+  $('#hist').innerHTML = h.length ? h.map(x => `<div class="hist"><span class="em">${x.emoji}</span><span class="l">${x.channel ? `<b style="color:var(--txt)">📢 ${esc(x.channel)}</b> · #${esc(x.link.split('/').pop())}` : esc(x.link.replace('https://whatsapp.com/channel/', ''))}<br><small>${x.source} • ${new Date(x.at).toLocaleString()}</small></span><span>${x.ok ? '✅' : '❌'}</span></div>`).join('') : '<p class="hint">Nothing yet.</p>';
 }
 $('#clearHist').onclick = async () => { const r = await fetch('/api/history/clear', { method: 'POST', headers: hdr() }).then(r => r.json()).catch(() => ({})); if (!r.ok) return toast('Owner only'); loadHist(); };
 loadMe(); refreshToday(); setInterval(() => { refreshToday(); if ($('#p-auto').classList.contains('on') && ME) loadJobs(); }, 15000);

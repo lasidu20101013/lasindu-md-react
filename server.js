@@ -21,6 +21,35 @@ let db = { jobs: [], history: [], stats: {}, users: [] };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch { /* first run */ }
 db.jobs.forEach(j => { j.watching = false; if (!j.owner) j.owner = 'admin'; });
 if (!Array.isArray(db.users)) db.users = [];
+if (!db.names || typeof db.names !== 'object') db.names = {}; // channel code -> channel name
+
+// Find a channel's name: WhatsApp first, then the public channel page (og:title)
+const nameLookups = new Map();
+function channelName(code) {
+  if (db.names[code]) return Promise.resolve(db.names[code]);
+  if (nameLookups.has(code)) return nameLookups.get(code);
+  const p = (async () => {
+    let name = await wa.channelName(code).catch(() => null);
+    if (!name) {
+      try {
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+        const html = await fetch(`https://whatsapp.com/channel/${code}`, { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } }).then(r => r.text()).finally(() => clearTimeout(t));
+        const tag = (html.match(/<meta[^>]*og:title[^>]*>/i) || [])[0] || '';
+        const m = tag.match(/content="([^"]*)"/i) || tag.match(/content='([^']*)'/i) || html.match(/<title>([^<]*)<\/title>/i);
+        if (m) name = m[1].replace(/&amp;/g, '&').replace(/&#039;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/\s*[-|]\s*WhatsApp Channel\s*$/i, '').trim();
+      } catch {}
+    }
+    if (name && !/^WhatsApp/i.test(name)) { db.names[code] = name.slice(0, 80); save(); }
+    nameLookups.delete(code);
+    return db.names[code] || null;
+  })();
+  nameLookups.set(code, p);
+  return p;
+}
+const codeOf = link => (String(link).match(/channel\/([A-Za-z0-9]+)/) || [])[1];
+// Fill names for existing jobs
+setTimeout(() => db.jobs.forEach(j => channelName(j.code).catch(() => {})), 3000);
+setInterval(() => db.jobs.forEach(j => { if (!db.names[j.code]) channelName(j.code).catch(() => {}); }), 10 * 60 * 1000);
 let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
@@ -115,16 +144,21 @@ function jobExpired(job) {
 const running = new Set();
 const watchedJobs = new Set();
 const postLocks = new Set();
+const pending = new Map(); // job.id -> Set of real post ids waiting to be reacted
 
-// React to every post between the job's last post and newId (handles several posts at once)
-async function onNewPost(job, newId) {
-  if (job.type !== 'new' || job.status !== 'active' || newId <= job.postId) return;
-  if (postLocks.has(job.id)) return;
+// React to the given real post ids only (ids come from WhatsApp, never guessed)
+async function onNewPost(job, ids) {
+  if (job.type !== 'new' || job.status !== 'active') return;
+  const q = pending.get(job.id) || new Set();
+  for (const id of [].concat(ids)) if (id > job.postId) q.add(id);
+  pending.set(job.id, q);
+  if (postLocks.has(job.id)) return; // already working; queued ids will be picked up
   postLocks.add(job.id);
   try {
-    const from = job.postId ? Math.max(job.postId + 1, newId - 9) : newId;
-    job.postId = newId; save(); // move forward first so the same post is never handled twice
-    for (let id = from; id <= newId; id++) {
+    while (q.size && job.status === 'active') {
+      const id = Math.min(...q); q.delete(id);
+      if (id <= job.postId) continue;
+      job.postId = id; save(); // move forward first so the same post is never handled twice
       jobDayCount(job);
       let any = false;
       for (const e of pickEmojis(job)) {
@@ -133,13 +167,44 @@ async function onNewPost(job, newId) {
         if (r.ok) { job.todayCount++; job.total++; any = true; } else job.fails++;
       }
       if (any) { job.posts++; notifyJob(job, `reacted to new post #${id}`); }
+      console.log('[auto] job', job.id, 'reacted post', id);
       save();
     }
   } finally { postLocks.delete(job.id); }
 }
+// React to the latest N OLD posts once, when the job starts (optional "backfill")
+async function runBackfill(job) {
+  job.backfillDone = true; save();
+  let ids = await wa.recentPostIds(job.code, job.jid, Math.max(10, job.backfill));
+  if (ids.length) {
+    if (!job.postId) job.postId = ids[ids.length - 1];
+    ids = ids.filter(i => i <= job.postId).slice(-job.backfill);
+  } else if (job.postId) {
+    ids = []; for (let i = Math.max(1, job.postId - job.backfill + 1); i <= job.postId; i++) ids.push(i);
+  }
+  if (!ids.length) return;
+  console.log('[auto] backfill', job.id, ids.join(','));
+  postLocks.add(job.id);
+  try {
+    for (const id of ids.reverse()) { // newest old post first
+      if (job.status !== 'active') break;
+      jobDayCount(job);
+      let any = false;
+      for (const e of pickEmojis(job)) {
+        if (job.perDay > 0 && job.todayCount >= job.perDay) break;
+        const r = await reactOnce(buildLink(job.code, id), e, 'auto', job.owner);
+        if (r.ok) { job.todayCount++; job.total++; any = true; } else job.fails++;
+      }
+      if (any) job.posts++;
+      save();
+    }
+  } finally { postLocks.delete(job.id); }
+  onNewPost(job, []).catch(() => {}); // handle any new posts that arrived meanwhile
+}
+
 wa.onPost((jid, id) => {
   db.jobs.filter(j => j.type === 'new' && j.status === 'active' && j.jid === jid)
-    .forEach(j => { if (!jobExpired(j)) onNewPost(j, id).catch(() => {}); });
+    .forEach(j => { if (!jobExpired(j)) { if (!j.postId) { j.postId = id - 1; } onNewPost(j, [id]).catch(() => {}); } });
 });
 
 async function tickJob(job) {
@@ -170,13 +235,14 @@ async function tickJob(job) {
           console.log('[auto] watching', job.code, job.jid);
         } catch (e) { job.lastError = e.message; job.retryAt = Date.now() + 30000; console.log('[auto] watch failed', e.message); save(); return; }
       }
+      if (job.backfill && !job.backfillDone) { runBackfill(job).catch(e => console.log('[auto] backfill error', e.message)); return; }
       if (Date.now() - (job.lastRunAt || 0) < job.interval * 1000) return;
       job.lastRunAt = Date.now();
-      const latest = await wa.latestPostId(job.code, job.jid);
-      if (latest) {
-        if (!job.postId) { job.postId = latest; save(); return; } // baseline: don't react to old posts
-        running.delete(job.id);
-        await onNewPost(job, latest);
+      const ids = await wa.recentPostIds(job.code, job.jid);
+      if (ids.length) {
+        if (!job.postId) { job.postId = ids[ids.length - 1]; save(); return; } // baseline: don't react to old posts
+        const fresh = ids.filter(i => i > job.postId);
+        if (fresh.length) { running.delete(job.id); onNewPost(job, fresh).catch(() => {}); }
         return;
       }
     }
@@ -205,10 +271,12 @@ async function createJob(o, who = { id: 'admin', admin: true }) {
     perDay: Math.max(0, Math.min(100000, Number(o.perDay) || 0)),   // 0 = no daily limit
     interval: Math.max(30, Math.min(3600, Number(o.interval) || 60)),
     createdAt: Date.now(), status: 'active', day: today(), todayCount: 0,
-    total: 0, posts: 0, fails: 0, rot: 0, lastRunAt: 0, tgChat: o.tgChat || null, owner: who.id,
+    total: 0, posts: 0, fails: 0, rot: 0, lastRunAt: 0, backfill: Math.max(0, Math.min(50, Number(o.backfill) || 0)), backfillDone: false, tgChat: o.tgChat || null, owner: who.id,
   };
   if (type === 'new' && !wa.ready()) throw new Error('Link WhatsApp first (Auto tab → WhatsApp link)');
   db.jobs.unshift(job); save();
+  setTimeout(() => tickJob(job).catch(() => {}), 100); // start watching right away
+  channelName(job.code).catch(() => {});
   return job;
 }
 
@@ -248,6 +316,7 @@ const server = http.createServer(async (req, res) => {
       const emoji = splitEmojis(q.emoji)[0];
       if (!emoji) return send(res, 400, { ok: false, error: 'Missing emoji' });
       const r = await reactOnce(buildLink(parsed.code, parsed.postId), emoji, 'manual');
+      channelName(parsed.code).catch(() => {});
       return send(res, r.ok ? 200 : 502, { ok: r.ok, emoji, upstream: r.body });
     }
     if (p === '/api/stats') {
@@ -257,7 +326,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/history') {
       const who = whoIs(req);
       const list = who?.admin ? db.history : db.history.filter(h => h.source === 'manual' || (who && h.owner === who.id));
-      return send(res, 200, list.slice(0, 100));
+      return send(res, 200, list.slice(0, 100).map(h => ({ ...h, owner: undefined, channel: db.names[codeOf(h.link)] || null })));
     }
     if (p === '/api/history/clear' && req.method === 'POST') {
       if (!authed(req)) return send(res, 401, { ok: false, error: 'Owner only' });
@@ -302,7 +371,7 @@ const server = http.createServer(async (req, res) => {
       const id = p.split('/')[3];
       const names = Object.fromEntries(db.users.map(u => [u.key, u.name]));
       if (req.method === 'GET') return send(res, 200, db.jobs.filter(j => who.admin || j.owner === who.id)
-        .map(j => ({ ...j, todayCount: jobDayCount(j), ownerName: j.owner === 'admin' ? 'Owner' : (names[j.owner] || 'deleted'), owner: undefined, tgChat: undefined })));
+        .map(j => ({ ...j, channel: db.names[j.code] || null, todayCount: jobDayCount(j), ownerName: j.owner === 'admin' ? 'Owner' : (names[j.owner] || 'deleted'), owner: undefined, tgChat: undefined })));
       if (req.method === 'POST' && !id) {
         try { return send(res, 200, { ok: true, job: await createJob(await readBody(req), who) }); }
         catch (e) { return send(res, 400, { ok: false, error: e.message }); }
