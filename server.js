@@ -93,14 +93,20 @@ function splitEmojis(str) {
 
 // ---------- Upstream call queue (avoids hammering the API) ----------
 const RETRY_MS = Number(process.env.RETRY_MS || 180000); // first retry after 3 min, then backoff
-const apiHealth = { down: false, since: null, checkedAt: 0 };
+const apiHealth = { down: false, since: null, checkedAt: 0, details: null, ms: 0, error: null };
 let queue = Promise.resolve();
+// Health check: if no react was sent for 10 min, test the API with a dummy post so the banner stays accurate
+setInterval(() => {
+  if (Date.now() - apiHealth.checkedAt > 10 * 60000) callUpstream('https://whatsapp.com/channel/0029Vb8jj2N8qIzwswSbxk1L/999999999', '👍').catch(() => {});
+}, 60000);
+setTimeout(() => { if (!apiHealth.checkedAt) callUpstream('https://whatsapp.com/channel/0029Vb8jj2N8qIzwswSbxk1L/999999999', '👍').catch(() => {}); }, 15000);
 let lastCall = 0;
 function callUpstream(link, emoji) {
   const run = async () => {
     const wait = Math.max(0, lastCall + MIN_GAP_MS - Date.now());
     if (wait) await new Promise(r => setTimeout(r, wait));
     lastCall = Date.now();
+    const t0 = Date.now();
     const url = `${API_BASE}?link=${encodeURIComponent(link)}&emoji=${encodeURIComponent(emoji)}`;
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 30000);
@@ -120,12 +126,16 @@ function callUpstream(link, emoji) {
           body = { ...body, message: 'React API down (all servers rejected)' };
         }
       }
-      apiHealth.down = down; apiHealth.checkedAt = Date.now();
+      apiHealth.down = down || !res.ok; apiHealth.checkedAt = Date.now(); apiHealth.ms = Date.now() - t0;
+      apiHealth.details = (d && typeof d === 'object') ? d : null; apiHealth.error = res.ok ? null : 'HTTP ' + res.status;
       if (down && !apiHealth.since) apiHealth.since = Date.now();
       if (!down && !failed) apiHealth.since = null;
       return { ok: !failed, down, status: res.status, body };
     } catch (e) {
-      return { ok: false, status: 0, body: e.name === 'AbortError' ? 'Timeout' : e.message };
+      const msg = e.name === 'AbortError' ? 'Timeout' : e.message;
+      Object.assign(apiHealth, { down: true, checkedAt: Date.now(), ms: Date.now() - t0, error: msg, details: null });
+      if (!apiHealth.since) apiHealth.since = Date.now();
+      return { ok: false, down: true, status: 0, body: msg };
     } finally { clearTimeout(t); }
   };
   const p = queue.then(run, run);
@@ -366,6 +376,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/stats') {
       const d = today();
       return send(res, 200, { api: apiHealth, today: db.stats[d] || { ok: 0, fail: 0 }, days: db.stats, activeJobs: db.jobs.filter(j => j.status === 'active').length, date: d });
+    }
+    if (p === '/api/health/check' && req.method === 'POST') {
+      // "Check now": test the React API with a post that does not exist (no real reaction is sent)
+      if (Date.now() - apiHealth.checkedAt > 20000) await callUpstream('https://whatsapp.com/channel/0029Vb8jj2N8qIzwswSbxk1L/999999999', '👍');
+      return send(res, 200, apiHealth);
     }
     if (p === '/api/history') {
       const who = whoIs(req);

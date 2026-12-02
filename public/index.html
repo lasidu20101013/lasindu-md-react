@@ -257,6 +257,12 @@ footer{text-align:center;color:var(--mut);font-size:11px;padding:10px;letter-spa
         <div class="stat"><b id="sJobs">0</b><span>Active jobs</span></div>
       </div>
     </div>
+    <div class="card">
+      <h2>🛰 React API status <span class="tag" id="apiTag" style="margin-left:auto">unknown</span></h2>
+      <div id="apiInfo" class="hint">Not checked yet.</div>
+      <div id="apiList" style="margin-top:10px"></div>
+      <br><button class="btn" id="apiCheck">📡 Check now</button>
+    </div>
     <div class="card"><h2>📈 Last 7 days</h2><div class="bars" id="bars"></div></div>
   </section>
 
@@ -561,11 +567,11 @@ async function jobAct(id, a) {
 
 // ---------- WhatsApp link ----------
 async function loadWa() {
-  const s = await fetch('/api/wa/status').then(r => r.json()).catch(() => null); if (!s) return;
+  const s = await fetch('/api/wa/status', { headers: hdr() }).then(r => r.json()).catch(() => null); if (!s) return;
   const tag = $('#waTag'), on = s.status === 'connected';
   tag.textContent = on ? 'linked' : s.status; tag.className = 'tag ' + (on ? 'active' : s.status === 'pairing' ? 'paused' : '');
   $('#waPairBox').style.display = on ? 'none' : ''; $('#waConnBox').style.display = on ? '' : 'none';
-  $('#waInfo').textContent = !s.available ? 'Baileys is not installed on the server (run npm install).' : on ? `✅ Linked as +${s.number}. New posts are detected live.` : 'Needed for "Every new post" — the server watches your channel and reacts the moment a post appears.';
+  $('#waInfo').textContent = !s.available ? 'Baileys is not installed on the server (run npm install).' : on ? `✅ Linked${s.number ? ' as +' + s.number : ''}. New posts are detected live.` : 'Needed for "Every new post" — the server watches your channel and reacts the moment a post appears.';
   if (s.status === 'pairing' && s.pairCode) { $('#waCode').style.display = ''; $('#waCodeTxt').textContent = s.pairCode; }
   if (on) $('#waCode').style.display = 'none';
   return s;
@@ -592,8 +598,28 @@ async function refreshToday() {
   if (b) { b.style.display = down ? '' : 'none'; if (down) b.textContent = '⚠ REACT API DOWN — all react servers are rejecting. Auto jobs will retry missed posts automatically.'; }
   return s;
 }
+function renderApi(a) {
+  if (!a || !a.checkedAt) return;
+  const ok = !a.down;
+  $('#apiTag').textContent = ok ? 'online' : 'down'; $('#apiTag').className = 'tag ' + (ok ? 'active' : '');
+  $('#apiTag').style.color = ok ? '' : 'var(--red)'; $('#apiTag').style.borderColor = ok ? '' : 'var(--red)';
+  const ago = Math.round((Date.now() - a.checkedAt) / 1000);
+  $('#apiInfo').innerHTML = `${ok ? '🟢 Working' : '🔴 Not working' + (a.error ? ' — ' + esc(a.error) : '')}<br>Last check: ${ago < 60 ? ago + 's' : Math.round(ago / 60) + ' min'} ago · response ${(a.ms / 1000).toFixed(1)}s` + (a.down && a.since ? `<br>Down since: ${new Date(a.since).toLocaleString()}` : '');
+  $('#apiList').innerHTML = a.details ? Object.entries(a.details).map(([k, v]) => {
+    const good = /fulfilled|success|ok|true/i.test(v);
+    return `<div class="hist" style="padding:6px 0"><span>${good ? '🟢' : '🔴'}</span><span class="l" style="color:var(--txt)">${esc(k.replace(/_api$/, '').replace(/_/g, ' '))}</span><span style="color:${good ? 'var(--acc)' : 'var(--red)'}">${esc(v)}</span></div>`;
+  }).join('') : '';
+}
+$('#apiCheck').onclick = async () => {
+  const b = $('#apiCheck'); b.disabled = true; b.textContent = '⏳ Checking...';
+  const a = await fetch('/api/health/check', { method: 'POST' }).then(r => r.json()).catch(() => null);
+  b.disabled = false; b.textContent = '📡 Check now';
+  renderApi(a); refreshToday();
+  if (a) { log(`API check :: ${a.down ? 'DOWN' : 'ONLINE'}`, a.down ? 'er' : 'in'); toast(a.down ? '🔴 React API is down' : '🟢 React API is working'); }
+};
 async function loadStats() {
   const s = await refreshToday(); if (!s) return;
+  renderApi(s.api);
   $('#sOk').textContent = s.today.ok; $('#sFail').textContent = s.today.fail; $('#sJobs').textContent = s.activeJobs;
   const days = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(Date.now() - i * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' }); days.push([d, s.days[d]?.ok || 0]); }
